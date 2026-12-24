@@ -1,0 +1,8 @@
+{
+  "description": "A world geography learning website for UPSC aspirants, covering every country continent by continent with maps, capitals, facts, tests and PYQs.",
+  "entry": "client/dist/index.html",
+  "name": "UPSC World Geography",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "upsc-world-geography"
+}
