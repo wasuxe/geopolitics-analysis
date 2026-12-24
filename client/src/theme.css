@@ -52,3 +52,9 @@ body { background: var(--bg); }
 @layer base {
   button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.25rem; }
 }
+.summit-pin {
+  width: 22px; height: 22px; border-radius: 9999px; display:flex; align-items:center; justify-content:center;
+  background: rgba(212,169,78,.92); color:#07182b; font-size:11px; border: 2px solid #07182b;
+  box-shadow: 0 0 0 1px rgba(212,169,78,.8), 0 0 10px rgba(212,169,78,.55); cursor: pointer;
+}
+.summit-pin--selected { background:#2dd4bf; width:28px; height:28px; font-size:14px; box-shadow:0 0 0 2px #2dd4bf, 0 0 16px rgba(45,212,191,.9); }

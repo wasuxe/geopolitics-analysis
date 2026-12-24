@@ -1,6 +1,7 @@
-// Starter set of real UPSC Prelims geography PYQs touching Africa.
-// Each question, year, options and key cross-checked against at least two
-// independent published listings (Dec 2026). Explanations are original.
+// Real UPSC Prelims geography PYQs across all continents.
+// Each question, year and key cross-checked against at least two independent
+// published listings (Dec 2026). Explanations are original. Only verified
+// questions ship — this bank grows only with verified additions.
 export interface Pyq {
   id: string; year: number; topic: string; tags: string[]; // cca3 tags
   question: string; options: string[]; answer: number; explanation: string;
@@ -38,4 +39,28 @@ export const PYQS: Pyq[] = [
     question: "Which one of the following lakes forms an international boundary between Tanzania and Uganda?",
     options: ["Chad", "Malawi", "Victoria", "Zambezi"], answer: 2,
     explanation: "Lake Victoria is shared by Tanzania, Uganda and Kenya, so the Tanzania-Uganda boundary runs across it. Lake Chad is in the Sahel, Lake Malawi touches Tanzania but not Uganda, and the Zambezi is a river." },
+  { id: "pyq-2018-regions", year: 2018, topic: "Places in news", tags: ["ESP", "UKR", "PHL", "ETH"],
+    question: "Consider the following pairs — Regions sometimes mentioned in news : Country\n1. Catalonia : Spain\n2. Crimea : Hungary\n3. Mindanao : Philippines\n4. Oromia : Nigeria\nWhich of the pairs given above are correctly matched?",
+    options: ["1, 2 and 3", "3 and 4 only", "1 and 3 only", "2 and 4 only"], answer: 2,
+    explanation: "Catalonia is in Spain and Mindanao in the Philippines. Crimea is a Black Sea peninsula annexed by Russia from Ukraine in 2014 (not Hungary), and Oromia is a region of Ethiopia (not Nigeria)." },
+  { id: "pyq-2011-kra", year: 2011, topic: "Chokepoints", tags: ["THA", "MYS", "IDN", "SGP"],
+    question: "Between India and East Asia, the navigation time and distance can be greatly reduced by which of the following?\n1. Deepening the Malacca Strait between Malaysia and Indonesia\n2. Opening a new canal across the Kra Isthmus between the Gulf of Siam and Andaman Sea\nWhich of the statements given above is/are correct?",
+    options: ["1 only", "2 only", "Both 1 and 2", "Neither 1 nor 2"], answer: 1,
+    explanation: "A Kra canal across southern Thailand would cut the detour around the Malay Peninsula. Deepening Malacca would not shorten distance, only allow bigger ships — so only statement 2 reduces time and distance." },
+  { id: "pyq-2011-se-asia", year: 2011, topic: "Places in news", tags: ["IDN", "MYS", "SGP", "THA"],
+    question: "Southeast Asia has captivated the attention of the global community over space and time as a geostrategically significant region. Which among the following is the most convincing explanation for this global perspective?",
+    options: ["It was the theatre of the Second World War", "Its location between the Asian powers of China and India", "It is a region of ancient Hindu and Buddhist culture", "Its location between the Pacific and Indian Oceans and its pre-eminent maritime character"], answer: 3,
+    explanation: "Southeast Asia sits astride the Indian and Pacific Oceans, controlling the Malacca chokepoint — that maritime location is the structural reason for its geostrategic weight." },
+  { id: "pyq-2010-malacca", year: 2010, topic: "Chokepoints", tags: ["SGP", "MYS", "IDN"],
+    question: "Which one of the following can one come across if one travels through the Strait of Malacca?",
+    options: ["Bali", "Brunei", "Java", "Singapore"], answer: 3,
+    explanation: "Singapore sits at the eastern entrance of the Strait of Malacca, between the Malay Peninsula and Sumatra. Bali and Java are far south-east; Brunei is on Borneo." },
+  { id: "pyq-2007-longest-river", year: 2007, topic: "Rivers", tags: ["BRA", "PER", "RUS", "COD"],
+    question: "Which one among the following rivers is the longest?",
+    options: ["Amazon", "Amur", "Congo", "Lena"], answer: 0,
+    explanation: "Among these four, the Amazon is by far the longest. Note the classic trap: overall, the Nile and Amazon rival each other depending on measurement — but the Nile is not among the options here." },
+  { id: "pyq-2004-panama", year: 2004, topic: "Seas & borders", tags: ["PAN", "CRI", "COL", "VEN"],
+    question: "Which one of the following does not border Panama?",
+    options: ["Costa Rica", "Pacific Ocean", "Colombia", "Venezuela"], answer: 3,
+    explanation: "Panama borders Costa Rica to the west, Colombia to the east, the Caribbean Sea to the north and the Pacific Ocean to the south. Venezuela lies far to the east in South America." },
 ];

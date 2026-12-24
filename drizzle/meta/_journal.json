@@ -15,6 +15,13 @@
       "when": 1798130768187,
       "tag": "0002_progress_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798132957581,
+      "tag": "0003_daily_opinions",
+      "breakpoints": true
     }
   ]
 }

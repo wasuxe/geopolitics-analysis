@@ -17,6 +17,16 @@ export const testAttempts = sqliteTable("test_attempts", {
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
 });
 
+export const opinions = sqliteTable("opinions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  promptId: text("prompt_id").notNull(),
+  cca3: text("cca3"),
+  prompt: text("prompt").notNull(),
+  body: text("body").notNull(),
+  wordCount: integer("word_count").notNull().default(0),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+});
+
 export const mistakes = sqliteTable("mistakes", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   kind: text("kind").notNull(),
