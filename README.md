@@ -25,6 +25,10 @@ Development was divided into 5 stages (full plan in [`docs/feature-plan-roadmap.
 - **Trade simulation** — gold route lines, labelled chokepoint pins (tap to simulate closing), ships sailing the route, journey track with pause/restart, drag-to-pan and zoom.
 - **Daily Mains prompt** — submit an opinion, then see a model outline; answers are saved. Plus spaced revision, daily 5-minute test, streaks, and compare-two-countries.
 
+## Deploy on Vercel (full backend)
+
+A Vercel-ready version of the site lives in [`vercel/`](vercel/) — same website and content, with the backend as Vercel serverless functions (`vercel/api/`) and progress/opinions stored in Neon Postgres, so every aspirant's progress saves server-side. Step-by-step deployment guide: [`vercel/README-VERCEL.md`](vercel/README-VERCEL.md).
+
 ## Tech
 
 TypeScript, React, Tailwind CSS, Drizzle ORM (SQLite), Bun. Map boundaries and country data sources are documented in [`DATA-PLAN.md`](DATA-PLAN.md).
