@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import { AtlasMap, type AtlasPin } from "./AtlasMap";
@@ -8,7 +8,8 @@ import type { Actions } from "../../server/src/actions";
 const FIELDS = actionFields<typeof Actions>();
 import { COUNTRIES, type Country } from "./data/countries";
 import { DEEP, CONTINENT_PHYSICAL, CHOKEPOINTS, TRADE_ROUTES, RESOURCES_ATLAS, DAILY_PROMPTS, TRADE_BLOCKADES, type TradeRoute } from "./data/deep";
-import { PYQS } from "./data/pyqs";
+import { PYQS, type Pyq } from "./data/pyqs";
+import { FEATURES, PEAK_LADDER, type GeoFeature, type FeatureKind } from "./data/features";
 import { SUMMITS, SUMMITS_VERIFIED, type Summit } from "./data/summits";
 
 const CONTINENTS = ["Africa", "Asia", "Europe", "North America", "South America", "Oceania"];
@@ -25,7 +26,7 @@ const STAGE_OF: Record<string, string> = {
   Africa: "Stage 1", "South America": "Stage 2", "North America": "Stage 2",
   Europe: "Stage 2", Asia: "Stage 3", Oceania: "Stage 3",
 };
-type View = "map" | "continents" | "countries" | "practice" | "test" | "pyqs" | "trade" | "summits" | "daily" | "progress" | "stages";
+type View = "map" | "continents" | "countries" | "physical" | "practice" | "test" | "pyqs" | "trade" | "summits" | "daily" | "progress" | "stages";
 
 function shuffle<T>(arr: T[]): T[] {
   const a = [...arr];
@@ -62,6 +63,11 @@ export function App() {
   const [mapFocus, setMapFocus] = useState(CENTERS.World as { lat: number; lng: number; zoom: number });
   const [testPreset, setTestPreset] = useState<string>("Africa");
   const [summitPreset, setSummitPreset] = useState<string | null>(null);
+  const [physicalPreset, setPhysicalPreset] = useState<string | null>(null);
+  const [tradePreset, setTradePreset] = useState<string | null>(null);
+  const goPhysical = (preset?: string) => { setPhysicalPreset(preset ?? null); setView("physical"); };
+  const goTrade = (preset?: string) => { setTradePreset(preset ?? null); setView("trade"); };
+  const goSummitOrg = (org: string) => { setSummitPreset(`org:${org}`); setView("summits"); };
   const progress = useQuery({ queryKey: ["progress"], queryFn: () => api.getProgress({}) });
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["progress"] });
   const markSeen = useMutation({ mutationFn: (cca3: string) => api.markSeen({ cca3 }), onSuccess: invalidate, onError: () => {} });
@@ -77,6 +83,7 @@ export function App() {
   const nav: { id: View; label: string }[] = [
     { id: "map", label: "Map" }, { id: "continents", label: "Continents" },
     { id: "countries", label: `Countries (${COUNTRIES.length})` },
+    { id: "physical", label: "Rivers · Mountains · Deserts" },
     { id: "practice", label: "Blank map" }, { id: "test", label: "Tests" },
     { id: "pyqs", label: "PYQs" }, { id: "trade", label: "Trade simulation" }, { id: "summits", label: "Summits & conferences" },
     { id: "daily", label: "Daily" }, { id: "progress", label: "Progress" }, { id: "stages", label: "Stages" },
@@ -99,19 +106,20 @@ export function App() {
         </nav>
       </header>
       <main className="px-4 pb-10 max-w-6xl mx-auto w-full">
-        {view === "map" && <MapHome selected={selected} openCountry={openCountry} focus={mapFocus} setFocus={setMapFocus} mastery={mastery} go={setView} goSummit={(id) => { setSummitPreset(id); setView("summits"); }} />}
-        {view === "continents" && <ContinentsView openCountry={openOnMap} mastery={mastery} attempts={progress.data?.attempts ?? []} goTest={(c) => { setTestPreset(c); setView("test"); }} />}
+        {view === "map" && <MapHome selected={selected} openCountry={openCountry} focus={mapFocus} setFocus={setMapFocus} mastery={mastery} go={setView} goSummit={(id) => { setSummitPreset(id); setView("summits"); }} goPhysical={goPhysical} goTrade={goTrade} onDone={invalidate} />}
+        {view === "continents" && <ContinentsView openCountry={openOnMap} mastery={mastery} attempts={progress.data?.attempts ?? []} goTest={(c) => { setTestPreset(c); setView("test"); }} goPhysical={goPhysical} />}
         {view === "countries" && <CountriesView openCountry={openOnMap} mastery={mastery} />}
+        {view === "physical" && <PhysicalView key={physicalPreset ?? "default"} preset={physicalPreset} openCountry={openOnMap} goTrade={goTrade} goSummit={(id) => { setSummitPreset(id); setView("summits"); }} goSummitOrg={goSummitOrg} onDone={invalidate} />}
         {view === "practice" && <PracticeView onDone={invalidate} />}
         {view === "test" && <TestView key={testPreset} preset={testPreset} data={progress.data} onDone={invalidate} />}
-        {view === "pyqs" && <PyqView onDone={invalidate} openCountry={openOnMap} />}
-        {view === "trade" && <TradeView openCountry={openOnMap} />}
-        {view === "summits" && <SummitsView key={summitPreset ?? "all"} preset={summitPreset} openCountry={openOnMap} /> }
+        {view === "pyqs" && <PyqView onDone={invalidate} openCountry={openOnMap} goPhysical={goPhysical} goTrade={goTrade} goSummitOrg={goSummitOrg} />}
+        {view === "trade" && <TradeView key={tradePreset ?? "default"} preset={tradePreset} openCountry={openOnMap} goPhysical={goPhysical} onDone={invalidate} />}
+        {view === "summits" && <SummitsView key={summitPreset ?? "all"} preset={summitPreset} openCountry={openOnMap} goPhysical={goPhysical} goTrade={goTrade} onDone={invalidate} /> }
         {view === "daily" && <DailyView data={progress.data} onDone={invalidate} openCountry={openOnMap} goDailyTest={() => { setTestPreset("Daily"); setView("test"); }} />}
         {view === "progress" && <ProgressView data={progress.data} loading={progress.isPending} onDone={invalidate} openCountry={openOnMap} />}
         {view === "stages" && <StagesView attempts={progress.data?.attempts ?? []} go={setView} goTest={(c) => { setTestPreset(c); setView("test"); }} />}
         <footer className="mt-10 border-t border-[var(--border)] pt-3 text-xs text-[var(--dim)] leading-relaxed">
-          Data sources &amp; last verified 24 Dec 2026: country basics (capital, currency, language, neighbours) from the mledoze/countries dataset (ODbL) · map boundaries bundled in the app (Meta published country geometry, simplified) so maps draw locally with no external requests · deep notes written for UPSC revision, qualitative facts only, no invented statistics · PYQs cross-checked against published UPSC Prelims papers/keys · chokepoint oil figures from U.S. EIA World Oil Transit Chokepoints (2024) where shown, otherwise labelled “not yet sourced”. Summits dataset last verified 24 Dec 2026 — real events only, tentative future dates labelled. Boundaries are shown as published by the map provider; disputed areas are described neutrally.
+          Data sources &amp; last verified 24 Dec 2026: country basics (capital, currency, language, neighbours) from the mledoze/countries dataset (ODbL) · map boundaries bundled in the app (Meta published country geometry, simplified) so maps draw locally with no external requests · deep notes written for UPSC revision, qualitative facts only, no invented statistics · PYQs cross-checked against published UPSC Prelims papers/keys · chokepoint oil figures from U.S. EIA World Oil Transit Chokepoints (2024) where shown, otherwise labelled “not yet sourced”. Summits dataset last verified 24 Dec 2026 — real events only, tentative future dates labelled. Physical features (rivers, lakes, mountains, deserts, grasslands, Greenland) are bundled approximate course/region shapes for learning; facts are qualitative, and the only figures shown are cross-checked continental-highest-peak heights. PYQ bank: 32 verified UPSC Prelims questions, each cross-checked against published papers/keys (Dec 2026) and tagged to the country/feature/summit/route it is about; where no verified PYQ exists the card says so and any practice question is labelled practice, never PYQ. Boundaries are shown as published by the map provider; disputed areas are described neutrally.
         </footer>
       </main>
     </div>
@@ -145,8 +153,15 @@ function SearchBox({ openCountry }: { openCountry: (c: Country) => void }) {
   );
 }
 
-function CountryCard({ c, openCountry, mastery, goSummit }: { c: Country; openCountry: (c: Country) => void; mastery: MasteryMap; goSummit?: (id: string) => void }) {
+function CountryCard({ c, openCountry, mastery, goSummit, goPhysical, goTrade, goSummitOrg, onDone }: {
+  c: Country; openCountry: (c: Country) => void; mastery: MasteryMap; goSummit?: (id: string) => void;
+  goPhysical?: (preset?: string) => void; goTrade?: (preset?: string) => void;
+  goSummitOrg?: (org: string) => void; onDone?: () => void;
+}) {
   const hosted = SUMMITS.filter((x) => x.country === c.cca3);
+  const featuresHere = FEATURES.filter((f) => f.countries.includes(c.cca3));
+  const countryPyqs = PYQS.filter((q) => q.tags.includes(c.cca3));
+  const links: LinkProps = { openCountry, goPhysical, goTrade, goSummitOrg, onDone };
   const deep = DEEP[c.cca3];
   return (
     <article className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-4 sm:p-5" aria-label={`${c.name} card`}>
@@ -202,14 +217,38 @@ function CountryCard({ c, openCountry, mastery, goSummit }: { c: Country; openCo
                 ◆ {x.name} · {x.city} · {relativeLabel(x)}{x.confirmed ? "" : " · tentative"}
               </button>))}</div>}
       </div>
+      <div className="mt-4">
+        <p className="text-[var(--dim)] text-xs mb-1.5">Rivers, lakes, mountains, deserts &amp; grasslands here — tap for the simulation + PYQs</p>
+        {featuresHere.length === 0
+          ? <p className="text-sm text-[var(--dim)]">No major feature in the simulation layer for {c.name} yet.</p>
+          : <div className="flex flex-wrap gap-1.5">{featuresHere.map((f) => (
+              <button key={f.id} type="button" onClick={() => goPhysical?.(f.id)}
+                className="rounded-full border border-[var(--accent)] text-[var(--accent)] px-2.5 py-1 text-xs">
+                {KIND_META.find((k) => k.id === f.kind)?.icon} {f.name}
+              </button>))}</div>}
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" className={chip(false)} onClick={() => goTrade?.(c.cca3)}>🚢 Trade &amp; deals simulation for {c.name}</button>
+          <button type="button" className={chip(false)} onClick={() => goPhysical?.(`continent:${c.continent}`)}>🌍 {c.continent} physical simulation</button>
+        </div>
+      </div>
+      <PyqSection title={`PYQs asked on ${c.name}`} pyqs={countryPyqs}
+        emptyLabel={`No verified PYQ in the bank yet tagged to ${c.name}.`} links={links}>
+        <PracticeCard
+          question={`What is the capital of ${c.name}?`}
+          options={seededShuffle([c.capital[0] ?? c.name, ...seededShuffle(COUNTRIES.filter((x) => x.continent === c.continent && x.cca3 !== c.cca3), c.cca3).slice(0, 3).map((x) => x.capital[0] ?? x.name)], c.cca3 + "cap")}
+          answer={seededShuffle([c.capital[0] ?? c.name, ...seededShuffle(COUNTRIES.filter((x) => x.continent === c.continent && x.cca3 !== c.cca3), c.cca3).slice(0, 3).map((x) => x.capital[0] ?? x.name)], c.cca3 + "cap").indexOf(c.capital[0] ?? c.name)}
+          explain={`${c.capital.join(" · ")} is the capital of ${c.name} (${c.region}, ${c.continent}).`}
+          cca3={c.cca3} links={links} />
+      </PyqSection>
     </article>
   );
 }
 
-function MapHome({ selected, openCountry, focus, setFocus, mastery, go, goSummit }: {
+function MapHome({ selected, openCountry, focus, setFocus, mastery, go, goSummit, goPhysical, goTrade, onDone }: {
   selected: Country | null; openCountry: (c: Country, fly?: boolean) => void;
   focus: { lat: number; lng: number; zoom: number }; setFocus: (f: { lat: number; lng: number; zoom: number }) => void;
   mastery: MasteryMap; go: (v: View) => void; goSummit: (id: string) => void;
+  goPhysical: (preset?: string) => void; goTrade: (preset?: string) => void; onDone: () => void;
 }) {
   const [continent, setContinent] = useState("World");
   const pool = continent === "World" ? COUNTRIES : inContinent(continent);
@@ -239,13 +278,14 @@ function MapHome({ selected, openCountry, focus, setFocus, mastery, go, goSummit
       <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_340px] items-start">
         <div>
           {selected
-            ? <CountryCard c={selected} openCountry={openCountry} mastery={mastery} goSummit={goSummit} />
+            ? <CountryCard c={selected} openCountry={openCountry} mastery={mastery} goSummit={goSummit} goPhysical={goPhysical} goTrade={goTrade} onDone={onDone} />
             : <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-5">
                 <h2 className="font-display text-2xl">Har country, deep</h2>
                 <p className="mt-1 text-sm text-[var(--dim)] leading-relaxed">Stages 1-3 are complete: every country has a UPSC one-liner and India angle. Learn a continent, test on the blank map, clear its 80% gate — then trade routes, daily opinion and the World Final.</p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button type="button" onClick={() => go("continents")} className="rounded-full bg-[var(--accent)] text-[var(--on-accent)] font-semibold px-4 py-2 text-sm">Explore continents</button>
                   <button type="button" onClick={() => go("trade")} className="rounded-full border border-[var(--gold)] text-[var(--gold)] px-4 py-2 text-sm">Trade simulation</button>
+                  <button type="button" onClick={() => goPhysical()} className="rounded-full border border-sky-400 text-sky-300 px-4 py-2 text-sm">〰️ Rivers · ⛰️ Mountains · 🏜️ Deserts simulation</button>
                   <button type="button" onClick={() => go("daily")} className="rounded-full border border-[var(--border)] px-4 py-2 text-sm">Today's prompt</button>
                 </div>
               </div>}
@@ -266,9 +306,10 @@ function MapHome({ selected, openCountry, focus, setFocus, mastery, go, goSummit
   );
 }
 
-function ContinentsView({ openCountry, mastery, attempts, goTest }: {
+function ContinentsView({ openCountry, mastery, attempts, goTest, goPhysical }: {
   openCountry: (c: Country) => void; mastery: MasteryMap;
   attempts: { kind: string; score: number; total: number }[]; goTest: (c: string) => void;
+  goPhysical: (preset?: string) => void;
 }) {
   const [continent, setContinent] = useState("Africa");
   const [layer, setLayer] = useState("All layers");
@@ -318,6 +359,10 @@ function ContinentsView({ openCountry, mastery, attempts, goTest }: {
         ))}
       </div>
       <h2 className="font-display text-2xl mt-8">Physical {continent} — layer toggles</h2>
+      <button type="button" onClick={() => goPhysical(`continent:${continent}`)}
+        className="mt-3 min-h-11 rounded-full bg-sky-400 px-4 py-2 text-sm font-bold text-[#04263b]">
+        ▶ Open {continent} simulation — rivers, lakes, mountains, deserts, grasslands + PYQs
+      </button>
       <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Physical geography layer">
         {layers.map((l) => (
           <button key={l} type="button" aria-pressed={layer === l} onClick={() => setLayer(l)}
@@ -763,8 +808,399 @@ function TestView({ preset, data, onDone }: { preset: string; data: ProgressData
   );
 }
 
-function PyqView({ onDone, openCountry }: { onDone: () => void; openCountry: (c: Country) => void }) {
-  const [picked, setPicked] = useState<Record<string, number>>({});
+type LinkProps = {
+  openCountry: (c: Country) => void;
+  goPhysical?: (preset?: string) => void;
+  goTrade?: (preset?: string) => void;
+  goSummitOrg?: (org: string) => void;
+  onDone?: () => void;
+};
+
+// One verified PYQ in attempt mode with original analysis. Used in the PYQ
+// bank and on every clickable thing: country, summit, trade route,
+// chokepoint, river, lake, mountain, desert, grassland, Greenland.
+function PyqCard({ q, links, onAttempted }: { q: Pyq; links: LinkProps; onAttempted?: (correct: boolean) => void }) {
+  const [picked, setPicked] = useState<number | null>(null);
+  const featureName = (id: string) => FEATURES.find((f) => f.id === id)?.name ?? id;
+  const routeName = (id: string) =>
+    TRADE_ROUTES.find((r) => r.id === id)?.name ?? CHOKEPOINTS.find((c) => c.id === id)?.name ?? id;
+  const pick = (i: number) => {
+    if (picked !== null) return;
+    setPicked(i);
+    onAttempted?.(i === q.answer);
+    api.recordAnswers({
+      kind: "pyq",
+      answers: [{ cca3: q.tags[0] ?? null, correct: i === q.answer, prompt: q.question.slice(0, 600), correctAnswer: q.options[q.answer] ?? "", userAnswer: q.options[i] ?? "" }],
+    }).then(() => links.onDone?.()).catch(() => undefined);
+  };
+  return (
+    <article className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span className="rounded-full bg-[var(--gold)] px-2.5 py-1 font-bold text-[#231a04]">UPSC Prelims {q.year}</span>
+        <span className="rounded-full border border-[var(--border)] px-2.5 py-1 text-[var(--dim)]">{q.topic}</span>
+        <span className="text-[var(--dim)]">Verified PYQ — attempt it</span>
+      </div>
+      <p className="mt-3 whitespace-pre-line text-base leading-6">{q.question}</p>
+      <div className="mt-3 grid gap-2">
+        {q.options.map((o, i) => (
+          <button key={i} type="button" onClick={() => pick(i)} disabled={picked !== null}
+            className={`min-h-11 rounded-xl border px-3 py-2 text-left text-sm ${picked === null ? "border-[var(--border)] bg-[var(--surface2)]" : i === q.answer ? "border-emerald-400 bg-emerald-400/15" : i === picked ? "border-red-400 bg-red-400/15" : "border-[var(--border)] opacity-70"}`}>
+            <strong>{"ABCD"[i]}.</strong> {o}{picked !== null && i === q.answer ? " ✓" : picked === i ? " ✗" : ""}
+          </button>
+        ))}
+      </div>
+      {picked !== null && (
+        <div className="mt-3 rounded-xl bg-[var(--surface2)] p-3 text-sm leading-6">
+          <p className="font-semibold">{picked === q.answer ? "Correct. " : "Not quite. "}Answer: {"ABCD"[q.answer]}</p>
+          <p className="mt-1"><span className="font-semibold text-[var(--accent)]">Analysis — </span>{q.explanation}</p>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {q.tags.map((t) => byCode.get(t)).filter(Boolean).map((c) => (
+              <button key={c!.cca3} type="button" className={chip(false)} onClick={() => links.openCountry(c!)}>{c!.flag} {c!.name}</button>
+            ))}
+            {(q.features ?? []).map((id) => (
+              <button key={id} type="button" className={chip(false)} onClick={() => links.goPhysical?.(id)}>🌍 {featureName(id)}</button>
+            ))}
+            {(q.orgs ?? []).map((org) => (
+              <button key={org} type="button" className={chip(false)} onClick={() => links.goSummitOrg?.(org)}>🏛 {org} summits</button>
+            ))}
+            {(q.routes ?? []).map((id) => (
+              <button key={id} type="button" className={chip(false)} onClick={() => links.goTrade?.(id)}>🚢 {routeName(id)}</button>
+            ))}
+          </div>
+        </div>
+      )}
+    </article>
+  );
+}
+
+// PYQ section for a card. Honest empty state when nothing verified exists;
+// practice (children) is always labelled as practice, never as a PYQ.
+function PyqSection({ title, pyqs, emptyLabel, links, children }: {
+  title: string; pyqs: Pyq[]; emptyLabel: string; links: LinkProps; children?: ReactNode;
+}) {
+  return (
+    <section className="mt-5">
+      <h3 className="font-display text-lg font-semibold">🎯 {title} {pyqs.length > 0 && <span className="text-sm text-[var(--gold)]">({pyqs.length} verified)</span>}</h3>
+      {pyqs.length > 0 ? (
+        <div className="mt-3 grid gap-3">{pyqs.map((q) => <PyqCard key={q.id} q={q} links={links} />)}</div>
+      ) : (
+        <div className="mt-3 rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-4">
+          <p className="text-sm leading-6 text-[var(--dim)]">{emptyLabel} The bank grows only with questions cross-checked against the published UPSC paper — nothing here is invented.</p>
+          {children}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// Clearly-labelled practice question generated from bundled data (not a PYQ).
+function PracticeCard({ question, options, answer, explain, cca3, links }: {
+  question: string; options: string[]; answer: number; explain: string; cca3: string | null; links: LinkProps;
+}) {
+  const [picked, setPicked] = useState<number | null>(null);
+  const pick = (i: number) => {
+    if (picked !== null) return;
+    setPicked(i);
+    api.recordAnswers({
+      kind: "revision",
+      answers: [{ cca3, correct: i === answer, prompt: `Practice: ${question}`.slice(0, 600), correctAnswer: options[answer] ?? "", userAnswer: options[i] ?? "" }],
+    }).then(() => links.onDone?.()).catch(() => undefined);
+  };
+  return (
+    <div className="mt-3 rounded-xl bg-[var(--surface2)] p-3">
+      <p className="text-xs font-bold uppercase tracking-wide text-[var(--accent)]">Practice question — not a PYQ</p>
+      <p className="mt-2 text-sm leading-6">{question}</p>
+      <div className="mt-2 grid gap-2">
+        {options.map((o, i) => (
+          <button key={i} type="button" onClick={() => pick(i)} disabled={picked !== null}
+            className={`min-h-11 rounded-xl border px-3 py-2 text-left text-sm ${picked === null ? "border-[var(--border)] bg-[var(--surface)]" : i === answer ? "border-emerald-400 bg-emerald-400/15" : i === picked ? "border-red-400 bg-red-400/15" : "border-[var(--border)] opacity-70"}`}>
+            <strong>{"ABCD"[i]}.</strong> {o}{picked !== null && i === answer ? " ✓" : picked === i ? " ✗" : ""}
+          </button>
+        ))}
+      </div>
+      {picked !== null && <p className="mt-2 text-sm leading-6">{picked === answer ? "Correct. " : "Not quite. "}{explain}</p>}
+    </div>
+  );
+}
+
+const seededShuffle = <T,>(arr: T[], seedText: string): T[] => {
+  let seed = 0;
+  for (const ch of seedText) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    seed = (seed * 1103515245 + 12345) >>> 0;
+    const j = seed % (i + 1);
+    [a[i], a[j]] = [a[j]!, a[i]!];
+  }
+  return a;
+};
+
+function FeaturePractice({ f, links }: { f: GeoFeature; links: LinkProps }) {
+  const { question, options, answer, explain } = useMemo(() => {
+    if (f.kind === "river" && f.mouth) {
+      const wrong = seededShuffle(FEATURES.filter((x) => x.kind === "river" && x.id !== f.id && x.mouth && x.mouth !== f.mouth), f.id)
+        .slice(0, 3).map((x) => x.mouth!);
+      const opts = seededShuffle([f.mouth, ...wrong], f.id + "m");
+      return {
+        question: `The ${f.name} finally flows into which of the following?`,
+        options: opts, answer: opts.indexOf(f.mouth),
+        explain: `The ${f.name} rises in ${f.origin ?? "its source region"} and ends in the ${f.mouth}. Follow the glowing flow line on the map from source to mouth.`,
+      };
+    }
+    const home = f.countries[0]!;
+    const wrong = seededShuffle(
+      FEATURES.filter((x) => x.kind === f.kind && x.id !== f.id && !x.countries.includes(home)).map((x) => x.countries[0]!),
+      f.id,
+    ).filter((c, i, a) => a.indexOf(c) === i).slice(0, 3);
+    const opts = seededShuffle([home, ...wrong], f.id + "c").map((c) => byCode.get(c)?.name ?? c);
+    const homeName = byCode.get(home)?.name ?? home;
+    return {
+      question: `${f.name} is located mainly in / associated with which of these countries?`,
+      options: opts, answer: opts.indexOf(homeName),
+      explain: `${f.name} lies in ${f.countries.map((c) => byCode.get(c)?.name ?? c).join(", ")}. ${f.summary}`,
+    };
+  }, [f]);
+  return <PracticeCard question={question} options={options} answer={answer} explain={explain} cca3={f.countries[0] ?? null} links={links} />;
+}
+
+const KIND_META: { id: FeatureKind | "all"; label: string; icon: string; color: string }[] = [
+  { id: "all", label: "All layers", icon: "🌍", color: "#2dd4bf" },
+  { id: "river", label: "Rivers", icon: "〰️", color: "#38bdf8" },
+  { id: "lake", label: "Lakes", icon: "💧", color: "#7dd3fc" },
+  { id: "mountain", label: "Mountains", icon: "⛰️", color: "#f59e0b" },
+  { id: "desert", label: "Deserts", icon: "🏜️", color: "#d4a94e" },
+  { id: "grassland", label: "Grasslands", icon: "🌾", color: "#4ade80" },
+  { id: "greenland", label: "Greenland", icon: "🧊", color: "#e0f2fe" },
+];
+const pyqsForFeature = (id: string) => PYQS.filter((q) => (q.features ?? []).includes(id));
+
+// Journey playback for a selected river: source -> countries -> mouth.
+function RiverJourney({ f }: { f: GeoFeature }) {
+  const stops = useMemo(() => [
+    `Source: ${f.origin ?? "—"}`,
+    ...f.countries.map((c) => byCode.get(c)?.name ?? c),
+    `Mouth: ${f.mouth ?? "—"}`,
+  ], [f]);
+  const [playing, setPlaying] = useState(false);
+  const [progress, setProgress] = useState(0);
+  useEffect(() => {
+    if (!playing) return;
+    const t = setInterval(() => setProgress((p) => {
+      const next = p + 1 / (stops.length * 14);
+      if (next >= 1) { setPlaying(false); return 1; }
+      return next;
+    }), 90);
+    return () => clearInterval(t);
+  }, [playing, stops.length]);
+  const active = Math.min(stops.length - 1, Math.floor(progress * stops.length));
+  return (
+    <div className="mt-4 rounded-2xl border border-sky-400/40 bg-sky-400/10 p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="font-semibold">▶ River journey — source to mouth</p>
+        <button type="button" className={chip(false)} aria-label={playing ? "Pause river journey" : "Play river journey"}
+          onClick={() => { if (progress >= 1) setProgress(0); setPlaying((v) => !v); }}>
+          {playing ? "⏸ Pause" : progress >= 1 ? "↻ Replay journey" : "▶ Play journey"}
+        </button>
+      </div>
+      <div className="mt-3 h-2 overflow-hidden rounded-full bg-[var(--surface)]" role="progressbar" aria-label="River journey progress" aria-valuenow={Math.round(progress * 100)}>
+        <div className="h-full rounded-full bg-sky-400 transition-[width] duration-100" style={{ width: `${progress * 100}%` }} />
+      </div>
+      <ol className="mt-3 flex flex-wrap items-center gap-1.5 text-sm">
+        {stops.map((s, i) => (
+          <li key={i} className="flex items-center gap-1.5">
+            <span className={`rounded-full px-2.5 py-1 ${i === active && (playing || progress > 0) ? "bg-sky-400 font-bold text-[#04263b]" : i < active || progress >= 1 ? "bg-sky-400/25" : "bg-[var(--surface)] text-[var(--dim)]"}`}>{s}</span>
+            {i < stops.length - 1 && <span aria-hidden="true" className="text-sky-300">→</span>}
+          </li>
+        ))}
+      </ol>
+      <p className="mt-2 text-xs text-[var(--dim)]">On the map, the white dots flow along the glowing course from source to mouth.</p>
+    </div>
+  );
+}
+
+function PhysicalView({ preset, openCountry, goTrade, goSummit, goSummitOrg, onDone }: {
+  preset: string | null;
+  openCountry: (c: Country) => void;
+  goTrade: (preset?: string) => void;
+  goSummit: (id: string) => void;
+  goSummitOrg: (org: string) => void;
+  onDone: () => void;
+}) {
+  const presetFeature = preset && !preset.startsWith("continent:") ? FEATURES.find((f) => f.id === preset) : undefined;
+  const [continent, setContinent] = useState<string>(
+    presetFeature?.continent ?? (preset?.startsWith("continent:") ? preset.slice(10) : "Africa"),
+  );
+  const [kind, setKind] = useState<FeatureKind | "all">(presetFeature?.kind ?? "all");
+  const [selectedId, setSelectedId] = useState<string>(presetFeature?.id ?? "zambezi");
+  const [query, setQuery] = useState("");
+  const links: LinkProps = { openCountry, goPhysical: (id) => { const f = FEATURES.find((x) => x.id === id); if (f) { setContinent(f.continent); setKind("all"); setSelectedId(f.id); } }, goTrade, goSummitOrg, onDone };
+  const inContinent = continent === "World" ? FEATURES : FEATURES.filter((f) => f.continent === continent);
+  const visible = inContinent.filter((f) => kind === "all" || f.kind === kind);
+  const listed = visible.filter((f) => f.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const selected = FEATURES.find((f) => f.id === selectedId) ?? visible[0];
+  const focus = CENTERS[continent] ?? { lat: 20, lng: 10, zoom: 2 };
+  const hostedSummits = selected ? SUMMITS.filter((x) => selected.countries.includes(x.country)) : [];
+  const pickContinent = (c: string) => {
+    setContinent(c);
+    const first = (c === "World" ? FEATURES : FEATURES.filter((f) => f.continent === c))
+      .find((f) => kind === "all" || f.kind === kind);
+    if (first) setSelectedId(first.id);
+  };
+  return (
+    <div>
+      <h2 className="font-display text-2xl font-semibold">Physical geography simulation</h2>
+      <p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--dim)]">
+        Continent by continent: rivers flow source → mouth, mountains rise as relief markers, and lakes,
+        deserts, grasslands and Greenland glow in their own colours. Tap any feature — on the map or in the
+        list — and its card opens with the <strong className="text-[var(--text)]">verified PYQs asked on that exact feature</strong>.
+        Shapes are bundled approximate learning overlays, so the map works with no external load.
+      </p>
+      <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Choose continent">
+        {["World", ...CONTINENTS].map((c) => (
+          <button key={c} type="button" onClick={() => pickContinent(c)} aria-pressed={continent === c}
+            className={`min-h-11 rounded-full px-4 py-2 text-sm font-semibold ${continent === c ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] bg-[var(--surface)]"}`}>
+            {c} <span className="opacity-75">({c === "World" ? FEATURES.length : FEATURES.filter((f) => f.continent === c).length})</span>
+          </button>
+        ))}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Choose layer">
+        {KIND_META.map((k) => {
+          const n = k.id === "all" ? inContinent.length : inContinent.filter((f) => f.kind === k.id).length;
+          return (
+            <button key={k.id} type="button" aria-pressed={kind === k.id}
+              onClick={() => { setKind(k.id); const first = inContinent.find((f) => k.id === "all" || f.kind === k.id); if (first) setSelectedId(first.id); }}
+              className={`flex min-h-11 items-center gap-2 rounded-full px-3.5 py-2 text-sm font-semibold ${kind === k.id ? "text-[#07182b]" : "border border-[var(--border)] bg-[var(--surface)]"}`}
+              style={kind === k.id ? { background: k.color } : undefined}>
+              <span aria-hidden="true" className="inline-block h-3 w-3 rounded-full border border-black/30" style={{ background: k.color }} />
+              {k.icon} {k.label} ({n})
+            </button>
+          );
+        })}
+      </div>
+      <div className="mt-3">
+        <AtlasMap
+          center={{ lat: focus.lat, lng: focus.lng }} zoom={focus.zoom}
+          features={visible.map((f) => ({ id: f.id, label: f.name, kind: f.kind, lat: f.lat, lng: f.lng, path: f.path, rx: f.rx, ry: f.ry }))}
+          selectedFeatureId={selected?.id ?? null}
+          onSelectFeature={(id) => setSelectedId(id)}
+          className="h-[420px] w-full sm:h-[480px]"
+          ariaLabel={`${continent} physical geography map with ${visible.length} clickable features`}
+        />
+        <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--dim)]" aria-label="Map legend">
+          {KIND_META.slice(1).map((k) => (
+            <li key={k.id} className="flex items-center gap-1.5">
+              <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: k.color }} /> {k.label}
+            </li>
+          ))}
+          <li>White dots = river flow, source → mouth</li>
+        </ul>
+      </div>
+      {(kind === "mountain" || kind === "all") && (
+        <section className="mt-5 rounded-2xl border border-amber-400/40 bg-amber-400/10 p-4">
+          <h3 className="font-display text-lg font-semibold">⛰️ Highest peak of each continent — height comparison</h3>
+          <p className="mt-1 text-xs text-[var(--dim)]">Cross-checked heights (official surveys/Britannica, Dec 2026). Tap a peak to open its range.</p>
+          <div className="mt-3 grid gap-2">
+            {PEAK_LADDER.map((p) => (
+              <button key={p.peak} type="button" onClick={() => links.goPhysical?.(p.featureId)}
+                className="grid min-h-11 grid-cols-[1fr_auto] items-center gap-x-3 rounded-xl bg-[var(--surface)] px-3 py-2 text-left">
+                <span className="text-sm"><strong>{p.peak}</strong> <span className="text-[var(--dim)]">· {p.continent} · {p.note}</span></span>
+                <span className="text-sm font-bold text-amber-300">{p.heightM.toLocaleString("en-IN")} m</span>
+                <span className="col-span-2 mt-1 block h-2.5 overflow-hidden rounded-full bg-[var(--surface2)]">
+                  <span className="block h-full rounded-full bg-gradient-to-r from-amber-600 to-amber-300" style={{ width: `${(p.heightM / 8849) * 100}%` }} />
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+      <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+        <section>
+          <label className="block text-sm font-semibold" htmlFor="feature-search">Find a feature in {continent}</label>
+          <input id="feature-search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="e.g. Zambezi, Andes, Sahara…"
+            className="mt-1 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-base" />
+          <div className="mt-3 grid gap-2">
+            {listed.length === 0 && <p className="rounded-xl border border-dashed border-[var(--border)] p-4 text-sm text-[var(--dim)]">No feature matches “{query}” in this layer. Clear the search or switch layer/continent.</p>}
+            {listed.map((f) => {
+              const n = pyqsForFeature(f.id).length;
+              const meta = KIND_META.find((k) => k.id === f.kind)!;
+              return (
+                <button key={f.id} type="button" onClick={() => setSelectedId(f.id)} aria-pressed={selected?.id === f.id}
+                  className={`flex min-h-11 items-center gap-3 rounded-xl border px-3 py-2 text-left ${selected?.id === f.id ? "border-[var(--gold)] bg-[var(--surface2)]" : "border-[var(--border)] bg-[var(--surface)]"}`}>
+                  <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-base" style={{ background: `${meta.color}33`, border: `2px solid ${meta.color}` }}>{meta.icon}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-semibold">{f.name}</span>
+                    <span className="block text-xs capitalize text-[var(--dim)]">{f.kind} · {f.continent} · {f.countries.map((c) => byCode.get(c)?.name ?? c).slice(0, 3).join(", ")}{f.countries.length > 3 ? "…" : ""}</span>
+                  </span>
+                  {n > 0
+                    ? <span className="shrink-0 rounded-full bg-[var(--gold)] px-2 py-1 text-xs font-bold text-[#231a04]">🎯 {n} PYQ{n > 1 ? "s" : ""}</span>
+                    : <span className="shrink-0 rounded-full border border-[var(--border)] px-2 py-1 text-xs text-[var(--dim)]">practice</span>}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+        <section>
+          {selected && (
+            <article key={selected.id} className="feature-card-in rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="rounded-full px-2.5 py-1 font-bold capitalize text-[#07182b]" style={{ background: KIND_META.find((k) => k.id === selected.kind)!.color }}>
+                  {KIND_META.find((k) => k.id === selected.kind)!.icon} {selected.kind}
+                </span>
+                <span className="rounded-full border border-[var(--border)] px-2.5 py-1 text-[var(--dim)]">{selected.continent}</span>
+                {pyqsForFeature(selected.id).length > 0
+                  ? <span className="rounded-full bg-[var(--gold)] px-2.5 py-1 font-bold text-[#231a04]">🎯 {pyqsForFeature(selected.id).length} verified PYQ{pyqsForFeature(selected.id).length > 1 ? "s" : ""} below</span>
+                  : <span className="rounded-full border border-dashed border-[var(--border)] px-2.5 py-1 text-[var(--dim)]">No verified PYQ yet — practice below</span>}
+              </div>
+              <h3 className="font-display mt-2 text-3xl font-semibold">{selected.name}</h3>
+              <p className="mt-2 leading-7">{selected.summary}</p>
+              {selected.kind === "river" && (
+                <>
+                  <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+                    <div className="rounded-xl bg-[var(--surface2)] p-3"><dt className="text-xs uppercase tracking-wide text-sky-300">Origin / source</dt><dd className="mt-1 text-sm">{selected.origin}</dd></div>
+                    <div className="rounded-xl bg-[var(--surface2)] p-3"><dt className="text-xs uppercase tracking-wide text-sky-300">Mouth / flows into</dt><dd className="mt-1 text-sm">{selected.mouth}</dd></div>
+                  </dl>
+                  <RiverJourney key={selected.id} f={selected} />
+                </>
+              )}
+              <div className="mt-4 rounded-xl bg-[var(--surface2)] p-3 text-sm leading-6">
+                <p><span className="font-semibold text-[var(--accent)]">Why it matters for UPSC — </span>{selected.upsc}</p>
+                {selected.india && <p className="mt-2"><span className="font-semibold text-[var(--gold)]">India connection — </span>{selected.india}</p>}
+              </div>
+              <h4 className="mt-4 text-sm font-semibold">{selected.kind === "river" ? "Flows through" : "Lies in / associated countries"} — tap to open the country</h4>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {selected.countries.map((c) => byCode.get(c)).filter(Boolean).map((c) => (
+                  <button key={c!.cca3} type="button" className={chip(false)} onClick={() => openCountry(c!)}>{c!.flag} {c!.name}</button>
+                ))}
+              </div>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button type="button" className={chip(false)} onClick={() => goTrade(selected.countries[0])}>🚢 Trade routes & deals of {byCode.get(selected.countries[0]!)?.name ?? "this region"}</button>
+                <button type="button" className={chip(false)} onClick={() => goTrade()}>🌐 All transportation routes</button>
+                {hostedSummits.slice(0, 3).map((x) => (
+                  <button key={x.id} type="button" className={chip(false)} onClick={() => goSummit(x.id)}>🏛 {x.name} ({x.city})</button>
+                ))}
+                {hostedSummits.length === 0 && <button type="button" className={chip(false)} onClick={() => goSummitOrg("G20")}>🏛 Explore summits</button>}
+              </div>
+              <PyqSection
+                title={`PYQs asked on ${selected.name}`}
+                pyqs={pyqsForFeature(selected.id)}
+                emptyLabel={`No verified PYQ in the bank yet for this ${selected.kind}.`}
+                links={links}
+              >
+                <FeaturePractice f={selected} links={links} />
+              </PyqSection>
+            </article>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function PyqView({ onDone, openCountry, goPhysical, goTrade, goSummitOrg }: {
+  onDone: () => void; openCountry: (c: Country) => void;
+  goPhysical: (preset?: string) => void; goTrade: (preset?: string) => void; goSummitOrg: (org: string) => void;
+}) {
+  const [results, setResults] = useState<Record<string, boolean>>({});
   const [continent, setContinent] = useState("All");
   const [topic, setTopic] = useState("All");
   const [year, setYear] = useState("All");
@@ -774,22 +1210,22 @@ function PyqView({ onDone, openCountry }: { onDone: () => void; openCountry: (c:
     (continent === "All" || q.tags.some((t) => byCode.get(t)?.continent === continent)) &&
     (topic === "All" || q.topic === topic) &&
     (year === "All" || String(q.year) === year));
-  const answer = (id: string, i: number) => {
-    if (picked[id] !== undefined) return;
-    setPicked({ ...picked, [id]: i });
-    const q = PYQS.find((x) => x.id === id);
-    if (!q) return;
-    void api.recordAnswers({
-      kind: "pyq",
-      answers: [{ cca3: q.tags[0] ?? null, correct: i === q.answer, prompt: `UPSC ${q.year}: ${q.question}`.slice(0, 600), correctAnswer: q.options[q.answer] ?? "", userAnswer: q.options[i] ?? "" }],
-    }).then(onDone).catch(() => {});
-  };
-  const attempted = Object.keys(picked).length;
-  const correct = PYQS.filter((q) => picked[q.id] === q.answer).length;
+  const attempted = Object.keys(results).length;
+  const correct = Object.values(results).filter(Boolean).length;
+  const links: LinkProps = { openCountry, goPhysical, goTrade, goSummitOrg, onDone };
+  const taggedFeatures = PYQS.filter((q) => (q.features ?? []).length > 0).length;
+  const taggedOrgs = PYQS.filter((q) => (q.orgs ?? []).length > 0).length;
+  const taggedRoutes = PYQS.filter((q) => (q.routes ?? []).length > 0).length;
   return (
     <div>
       <h1 className="font-display text-3xl">PYQ bank — verified only</h1>
-      <p className="text-sm text-[var(--dim)] mt-1">{PYQS.length} real UPSC Prelims questions across continents, each cross-checked against published papers/keys (Dec 2026). No invented PYQs — the bank grows only with verified additions. Attempt first, explanation after.</p>
+      <p className="text-sm text-[var(--dim)] mt-1">
+        {PYQS.length} real UPSC Prelims questions, each cross-checked against published papers/keys (Dec 2026) —
+        {" "}{taggedFeatures} tagged to rivers/lakes/mountains/deserts/grasslands, {taggedOrgs} to summits &amp; groupings,
+        {" "}{taggedRoutes} to trade routes &amp; chokepoints, and every one to its countries. Click any country, summit,
+        route or river anywhere on the site and its PYQs open there too. No invented PYQs — the bank grows only with
+        verified additions. Attempt first, analysis after: why the answer is right and why the others are wrong.
+      </p>
       <div className="mt-4 flex flex-wrap gap-1.5" role="group" aria-label="Filter by continent">
         {["All", ...CONTINENTS].map((ct) => (
           <button key={ct} type="button" aria-pressed={continent === ct} onClick={() => setContinent(ct)} className={chip(continent === ct)}>{ct}</button>
@@ -812,34 +1248,11 @@ function PyqView({ onDone, openCountry }: { onDone: () => void; openCountry: (c:
       </div>
       <p className="mt-2 text-xs text-[var(--dim)]" role="status">Showing {list.length} of {PYQS.length} PYQs</p>
       {list.length === 0 && <p className="mt-6 text-[var(--dim)]">No verified PYQ matches these filters yet.</p>}
-      <div className="mt-4 space-y-3">
-        {list.map((q) => {
-          const p = picked[q.id];
-          return (
-            <article key={q.id} className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-4 sm:p-5">
-              <p className="text-xs font-semibold text-[var(--gold)]">UPSC PRELIMS {q.year} · {q.topic.toUpperCase()}</p>
-              <p className="mt-2 whitespace-pre-line leading-relaxed">{q.question}</p>
-              <div className="mt-3 grid sm:grid-cols-2 gap-2">
-                {q.options.map((opt, i) => {
-                  const state = p === undefined ? "" : i === q.answer ? "border-[var(--accent)] bg-[var(--surface2)] font-semibold" : i === p ? "border-[var(--danger)]" : "opacity-60";
-                  return <button key={opt} type="button" disabled={p !== undefined} onClick={() => answer(q.id, i)}
-                    className={`rounded-xl border border-[var(--border)] px-4 py-2.5 text-left ${state}`}>{"ABCD"[i]}. {opt}</button>;
-                })}
-              </div>
-              {p !== undefined && (
-                <div className="mt-3 text-sm leading-relaxed" role="status">
-                  <p><b className={p === q.answer ? "text-[var(--accent)]" : "text-[var(--danger)]"}>{p === q.answer ? "Correct." : `Wrong — answer is ${"ABCD"[q.answer]}. ${q.options[q.answer]}.`}</b></p>
-                  <p className="mt-1 text-[var(--text)]/90">{q.explanation}</p>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {q.tags.map((t) => { const c = byCode.get(t); return c ? (
-                      <button key={t} type="button" onClick={() => openCountry(c)} className="rounded-full border border-[var(--border)] px-2.5 py-1 text-xs hover:border-[var(--accent)]">{c.flag} {c.name} on map</button>
-                    ) : null; })}
-                  </div>
-                </div>
-              )}
-            </article>
-          );
-        })}
+      <div className="mt-4 grid gap-3">
+        {list.map((q) => (
+          <PyqCard key={q.id} q={q} links={links}
+            onAttempted={(ok) => setResults((r) => ({ ...r, [q.id]: ok }))} />
+        ))}
       </div>
     </div>
   );
@@ -994,10 +1407,16 @@ function RouteJourney({ route }: { route: TradeRoute }) {
   );
 }
 
-function TradeView({ openCountry }: { openCountry: (c: Country) => void }) {
-  const [routeId, setRouteId] = useState(TRADE_ROUTES[2]?.id ?? "");
-  const [closedId, setClosedId] = useState<string | null>(null);
-  const [tradeCode, setTradeCode] = useState("IND");
+function TradeView({ preset, openCountry, goPhysical, onDone }: {
+  preset: string | null; openCountry: (c: Country) => void;
+  goPhysical: (preset?: string) => void; onDone: () => void;
+}) {
+  const [routeId, setRouteId] = useState(
+    TRADE_ROUTES.some((r) => r.id === preset) ? preset! : (TRADE_ROUTES[2]?.id ?? ""));
+  const [closedId, setClosedId] = useState<string | null>(
+    CHOKEPOINTS.some((c) => c.id === preset) ? preset : null);
+  const [tradeCode, setTradeCode] = useState(byCode.has(preset ?? "") ? preset! : "IND");
+  const links: LinkProps = { openCountry, goPhysical, onDone };
   const [blockCode, setBlockCode] = useState("RUS");
   const chokepointsRef = useRef<HTMLHeadingElement>(null);
   const route = TRADE_ROUTES.find((r) => r.id === routeId) ?? TRADE_ROUTES[0];
@@ -1051,6 +1470,12 @@ function TradeView({ openCountry }: { openCountry: (c: Country) => void }) {
         <p className="font-display text-xl">{route.name} <span className="text-sm text-[var(--gold)]">· {route.commodity}</span></p>
         <p className="text-sm mt-1">{route.from} → {route.to}{route.via.length > 0 && <> · via {route.via.map((v) => CHOKEPOINTS.find((c) => c.id === v)?.name ?? v).join(", ")}</>}</p>
         <p className="text-sm text-[var(--dim)] mt-1 leading-relaxed">{route.note}</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" className={chip(false)} onClick={() => goPhysical()}>〰️ Rivers · ⛰️ Mountains · 🏜️ Deserts simulation</button>
+        </div>
+        <PyqSection title={`PYQs asked on this route`} links={links}
+          pyqs={PYQS.filter((q) => (q.routes ?? []).includes(route.id) || route.via.some((v) => (q.routes ?? []).includes(v)))}
+          emptyLabel="No verified PYQ in the bank yet for this exact route." />
       </div>
 
       <h2 ref={chokepointsRef} className="font-display text-2xl mt-8 scroll-mt-4">Chokepoints — “what if it closes?”</h2>
@@ -1059,7 +1484,12 @@ function TradeView({ openCountry }: { openCountry: (c: Country) => void }) {
         {CHOKEPOINTS.map((c) => (
           <article key={c.id} className={`rounded-xl bg-[var(--surface)] border p-4 ${closedId === c.id ? "border-[var(--danger)]" : "border-[var(--border)]"}`}>
             <div className="flex justify-between gap-2 flex-wrap">
-              <h3 className="font-display text-lg">{c.name}</h3>
+              <h3 className="font-display text-lg">{c.name}
+                {PYQS.some((q) => (q.routes ?? []).includes(c.id)) && (
+                  <span className="ml-2 align-middle rounded-full bg-[var(--gold)] px-2 py-0.5 text-xs font-bold text-[#231a04]">
+                    🎯 {PYQS.filter((q) => (q.routes ?? []).includes(c.id)).length} PYQ{PYQS.filter((q) => (q.routes ?? []).includes(c.id)).length > 1 ? "s" : ""}
+                  </span>)}
+              </h3>
               <button type="button" aria-pressed={closedId === c.id} onClick={() => setClosedId(closedId === c.id ? null : c.id)}
                 className={`rounded-full px-3 py-1 text-xs font-semibold ${closedId === c.id ? "bg-[var(--danger)] text-black" : "border border-[var(--danger)] text-[var(--danger)]"}`}>
                 {closedId === c.id ? "Reopen it" : "Close it"}
@@ -1081,6 +1511,11 @@ function TradeView({ openCountry }: { openCountry: (c: Country) => void }) {
                 <button key={t} type="button" onClick={() => openCountry(cc)} className="rounded-full border border-[var(--border)] px-2.5 py-1 text-xs hover:border-[var(--accent)]">{cc.flag} {cc.name}</button>
               ) : null; })}
             </div>
+            {closedId === c.id && (
+              <PyqSection title={`PYQs asked on ${c.name}`} links={links}
+                pyqs={PYQS.filter((q) => (q.routes ?? []).includes(c.id))}
+                emptyLabel={`No verified PYQ in the bank yet for ${c.name}.`} />
+            )}
           </article>
         ))}
       </div>
@@ -1110,6 +1545,13 @@ function TradeView({ openCountry }: { openCountry: (c: Country) => void }) {
               <p className="text-[var(--gold)] font-semibold">Detailed trade card not yet sourced for {tradeCountry.name} — no figures guessed.</p>
             </div>
           )}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" className={chip(false)} onClick={() => openCountry(tradeCountry)}>Open {tradeCountry.name} card + its PYQs</button>
+            <button type="button" className={chip(false)} onClick={() => goPhysical(`continent:${tradeCountry.continent}`)}>🌍 {tradeCountry.continent} physical simulation</button>
+          </div>
+          <PyqSection title={`PYQs asked on ${tradeCountry.name}`} links={links}
+            pyqs={PYQS.filter((q) => q.tags.includes(tradeCountry.cca3))}
+            emptyLabel={`No verified PYQ in the bank yet tagged to ${tradeCountry.name}.`} />
         </div>
       )}
 
@@ -1455,8 +1897,13 @@ function relativeLabel(x: Summit): string {
 }
 const isUpcoming = (x: Summit) => new Date(`${x.end}T23:59:59`) >= new Date();
 
-function SummitCard({ x, openCountry }: { x: Summit; openCountry: (c: Country) => void }) {
+function SummitCard({ x, openCountry, goPhysical, goTrade, onDone }: {
+  x: Summit; openCountry: (c: Country) => void;
+  goPhysical: (preset?: string) => void; goTrade: (preset?: string) => void; onDone: () => void;
+}) {
   const host = byCode.get(x.country);
+  const links: LinkProps = { openCountry, goPhysical, goTrade, onDone };
+  const orgPyqs = PYQS.filter((q) => (q.orgs ?? []).includes(x.org));
   return (
     <article className="rounded-2xl bg-[var(--surface)] border border-[var(--gold)] p-4 sm:p-5" aria-label={x.name}>
       <div className="flex items-start justify-between gap-3 flex-wrap">
@@ -1483,16 +1930,32 @@ function SummitCard({ x, openCountry }: { x: Summit; openCountry: (c: Country) =
         {host && <button type="button" onClick={() => openCountry(host)} className="rounded-full border border-[var(--border)] px-3 py-1.5 text-xs hover:border-[var(--accent)]">{host.flag} Open {host.name} on the map</button>}
         <a href={x.sourceUrl} target="_blank" rel="noreferrer" className="text-xs text-[var(--accent)] underline">Source: {x.sourceLabel} · dataset verified {SUMMITS_VERIFIED}</a>
       </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {host && <button type="button" className={chip(false)} onClick={() => goTrade(host.cca3)}>🚢 Trade &amp; deals of {host.name}</button>}
+        {host && <button type="button" className={chip(false)} onClick={() => goPhysical(`continent:${host.continent}`)}>〰️ {host.continent} rivers · mountains · deserts</button>}
+        {FEATURES.filter((f) => f.countries.includes(x.country)).slice(0, 4).map((f) => (
+          <button key={f.id} type="button" className={chip(false)} onClick={() => goPhysical(f.id)}>
+            {KIND_META.find((k) => k.id === f.kind)?.icon} {f.name}
+          </button>
+        ))}
+      </div>
+      <PyqSection title={`PYQs asked on ${x.org}`} pyqs={orgPyqs} links={links}
+        emptyLabel={`No verified PYQ in the bank yet for ${x.org}.`} />
     </article>
   );
 }
 
-function SummitsView({ preset, openCountry }: { preset: string | null; openCountry: (c: Country) => void }) {
-  const [when, setWhen] = useState<"all" | "upcoming" | "recent">(preset ? "all" : "all");
-  const [org, setOrg] = useState("All");
+function SummitsView({ preset, openCountry, goPhysical, goTrade, onDone }: {
+  preset: string | null; openCountry: (c: Country) => void;
+  goPhysical: (preset?: string) => void; goTrade: (preset?: string) => void; onDone: () => void;
+}) {
+  const presetOrg = preset?.startsWith("org:") ? preset.slice(4) : null;
+  const [when, setWhen] = useState<"all" | "upcoming" | "recent">("all");
+  const [org, setOrg] = useState(presetOrg ?? "All");
   const [topic, setTopic] = useState("All");
   const [region, setRegion] = useState("All");
-  const [selectedId, setSelectedId] = useState<string | null>(preset ?? "g20-2026");
+  const [selectedId, setSelectedId] = useState<string | null>(
+    preset && !presetOrg ? preset : (SUMMITS.find((x) => x.org === presetOrg)?.id ?? "g20-2026"));
   const orgs = ["All", ...Array.from(new Set(SUMMITS.map((x) => x.org)))];
   const topics = ["All", ...Array.from(new Set(SUMMITS.map((x) => x.topic)))];
   const regions = ["All", ...Array.from(new Set(SUMMITS.map((x) => x.region)))];
@@ -1521,6 +1984,10 @@ function SummitsView({ preset, openCountry }: { preset: string | null; openCount
       </span>
       <span className="block text-sm text-[var(--dim)] mt-0.5">{x.city}, {byCode.get(x.country)?.name ?? x.country} · {x.dateLabel}{x.confirmed ? "" : " · tentative"}</span>
       <span className="block text-[13px] mt-1 leading-snug">{x.agenda}</span>
+      {PYQS.some((q) => (q.orgs ?? []).includes(x.org)) && (
+        <span className="mt-1.5 inline-block rounded-full bg-[var(--gold)] px-2 py-0.5 text-xs font-bold text-[#231a04]">
+          🎯 {PYQS.filter((q) => (q.orgs ?? []).includes(x.org)).length} verified {x.org} PYQ{PYQS.filter((q) => (q.orgs ?? []).includes(x.org)).length > 1 ? "s" : ""} inside
+        </span>)}
     </button>
   );
 
@@ -1567,7 +2034,7 @@ function SummitsView({ preset, openCountry }: { preset: string | null; openCount
           className="h-[46vh] min-h-[320px] w-full rounded-xl" />
       </div>
 
-      <div className="mt-4" id="summit-detail">{selected ? <SummitCard x={selected} openCountry={openCountry} />
+      <div className="mt-4" id="summit-detail">{selected ? <SummitCard x={selected} openCountry={openCountry} goPhysical={goPhysical} goTrade={goTrade} onDone={onDone} />
         : <p className="text-[var(--dim)]">No summit matches these filters. Clear a filter to see more.</p>}</div>
 
       {when !== "recent" && upcoming.length > 0 && (

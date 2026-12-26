@@ -16,6 +16,29 @@ export interface AtlasPin {
   kind?: "country" | "chokepoint" | "summit" | "endpoint";
 }
 
+// Physical-geography features drawn on the bundled map: glowing river
+// courses with flow dots (source -> mouth), relief-style mountain markers,
+// and colour-coded lake/desert/grassland regions. All geometry is bundled
+// in data/features.ts — zero external requests, like the country shapes.
+export interface AtlasFeature {
+  id: string;
+  label: string;
+  kind: "river" | "lake" | "mountain" | "desert" | "grassland" | "greenland";
+  lat: number;
+  lng: number;
+  path?: [number, number][];
+  rx?: number;
+  ry?: number;
+}
+const FEATURE_STYLE: Record<AtlasFeature["kind"], { fill: string; stroke: string }> = {
+  river: { fill: "none", stroke: "#38bdf8" },
+  lake: { fill: "rgba(56,189,248,0.5)", stroke: "#7dd3fc" },
+  mountain: { fill: "#b45309", stroke: "#f59e0b" },
+  desert: { fill: "rgba(212,169,78,0.30)", stroke: "#d4a94e" },
+  grassland: { fill: "rgba(74,222,128,0.24)", stroke: "#4ade80" },
+  greenland: { fill: "rgba(224,242,254,0.55)", stroke: "#e0f2fe" },
+};
+
 const merc = (lat: number) => {
   const clamped = Math.max(-62, Math.min(84, lat));
   return (180 / Math.PI) * Math.log(Math.tan(Math.PI / 4 + (clamped * Math.PI) / 360));
@@ -97,6 +120,7 @@ function RouteShips({ segments, span }: { segments: [number, number][][]; span: 
 export function AtlasMap({
   center, zoom, pins = [], selectedIndex = null, onSelectPin, onSelectCountry,
   highlightCode = null, routeSegments, showLabels = false, className = "", ariaLabel,
+  features = [], selectedFeatureId = null, onSelectFeature,
 }: {
   center: { lat: number; lng: number };
   zoom: number;
@@ -109,6 +133,9 @@ export function AtlasMap({
   showLabels?: boolean;
   className?: string;
   ariaLabel: string;
+  features?: AtlasFeature[];
+  selectedFeatureId?: string | null;
+  onSelectFeature?: (id: string) => void;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 720, h: 420 });
@@ -120,16 +147,39 @@ export function AtlasMap({
   const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null);
   const suppressClick = useRef(false);
 
+  const [reducedMotion] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
   // Follow the parent when it asks for a new focus (continent chip, route
   // change, summit selection); local pan/zoom survives unrelated renders.
+  // The camera glides to the new focus so switching continents feels like
+  // travelling; the glide runs ~650ms and then stops (no per-frame redraw
+  // at rest). River flow dots animate via SMIL on their own layer.
   useEffect(() => {
     const key = `${center.lat},${center.lng},${zoom}`;
-    if (key !== propKey.current) {
-      propKey.current = key;
-      const c = proj(center.lat, center.lng);
-      setView({ cx: c.x, cy: c.y, span: spanForZoom(zoom) });
-    }
-  }, [center.lat, center.lng, zoom]);
+    if (key === propKey.current) return;
+    propKey.current = key;
+    const c = proj(center.lat, center.lng);
+    const target = { cx: c.x, cy: c.y, span: spanForZoom(zoom) };
+    if (reducedMotion) { setView(target); return; }
+    let raf = 0;
+    const started = performance.now();
+    setView((from) => {
+      const tick = (now: number) => {
+        const t = Math.min(1, (now - started) / 650);
+        const e = 1 - (1 - t) ** 3;
+        setView({
+          cx: from.cx + (target.cx - from.cx) * e,
+          cy: from.cy + (target.cy - from.cy) * e,
+          span: from.span + (target.span - from.span) * e,
+        });
+        if (t < 1) raf = requestAnimationFrame(tick);
+      };
+      raf = requestAnimationFrame(tick);
+      return from;
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [center.lat, center.lng, zoom, reducedMotion]);
 
   useEffect(() => {
     const el = boxRef.current;
@@ -219,6 +269,92 @@ export function AtlasMap({
               </path>
             );
           })}
+          <defs>
+            <pattern id="atlas-desert-dots" width={view.span / 55} height={view.span / 55} patternUnits="userSpaceOnUse">
+              <circle cx={view.span / 110} cy={view.span / 110} r={view.span / 320} fill="rgba(212,169,78,0.55)" />
+            </pattern>
+            <pattern id="atlas-grass-hatch" width={view.span / 60} height={view.span / 60} patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
+              <line x1="0" y1="0" x2="0" y2={view.span / 60} stroke="rgba(74,222,128,0.4)" strokeWidth={view.span / 500} />
+            </pattern>
+          </defs>
+          {features.length > 0 && (
+            <g key={features.map((f) => f.id).join(",")} className="atlas-feature-layer">
+              {features.map((f) => {
+                const st = FEATURE_STYLE[f.kind];
+                const selected = selectedFeatureId === f.id;
+                const anchor = proj(f.lat, f.lng);
+                const click = () => { if (onSelectFeature && !suppressClick.current) onSelectFeature(f.id); };
+                const cursor = onSelectFeature ? { cursor: "pointer" } : undefined;
+                if (f.kind === "river" && f.path) {
+                  const pts = f.path.map(([lng, lat]) => { const p = proj(lat, lng); return `${p.x},${p.y}`; }).join(" ");
+                  const motionPath = f.path.map(([lng, lat], i) => { const p = proj(lat, lng); return `${i === 0 ? "M" : "L"}${p.x},${p.y}`; }).join(" ");
+                  return (
+                    <g key={f.id} style={cursor} onClick={click}>
+                      <title>{f.label} — tap for card and PYQs</title>
+                      <polyline points={pts} fill="none" stroke="transparent" strokeWidth={view.span / 28} strokeLinejoin="round" strokeLinecap="round" />
+                      <polyline points={pts} fill="none" stroke="#0ea5e9" strokeOpacity={selected ? 0.45 : 0.22} strokeWidth={view.span / (selected ? 55 : 80)} strokeLinejoin="round" strokeLinecap="round" />
+                      <polyline points={pts} fill="none" stroke={selected ? "#bae6fd" : st.stroke} strokeWidth={view.span / (selected ? 150 : 220)} strokeLinejoin="round" strokeLinecap="round" />
+                      {!reducedMotion && [0, 0.5].map((off) => (
+                        <circle key={off} r={view.span / (selected ? 130 : 190)} fill="#e0f2fe" stroke="#0369a1" strokeWidth={view.span / 900}>
+                          <animateMotion dur="7s" begin={`${-off * 7}s`} repeatCount="indefinite" path={motionPath} />
+                        </circle>
+                      ))}
+                      {selected && (
+                        <text x={anchor.x} y={anchor.y - view.span / 42} textAnchor="middle" fontSize={view.span / 34}
+                          fill="#e0f2fe" stroke="#07182b" strokeWidth={view.span / 200} style={{ paintOrder: "stroke", pointerEvents: "none" }}>
+                          {f.label}
+                        </text>
+                      )}
+                    </g>
+                  );
+                }
+                if (f.kind === "mountain") {
+                  const line = f.path?.map(([lng, lat]) => { const p = proj(lat, lng); return `${p.x},${p.y}`; }).join(" ");
+                  const s = view.span / (selected ? 34 : 46);
+                  return (
+                    <g key={f.id} style={cursor} onClick={click}>
+                      <title>{f.label} — tap for card and PYQs</title>
+                      {line && <polyline points={line} fill="none" stroke="#92400e" strokeOpacity={selected ? 0.95 : 0.75}
+                        strokeWidth={view.span / 130} strokeLinejoin="round" strokeLinecap="round" strokeDasharray={`${view.span / 90} ${view.span / 160}`} />}
+                      <circle cx={anchor.x} cy={anchor.y} r={s * 1.15} fill="transparent" />
+                      <polygon points={`${anchor.x},${anchor.y - s} ${anchor.x + s * 0.85},${anchor.y + s * 0.65} ${anchor.x},${anchor.y + s * 0.65}`}
+                        fill={selected ? "#fbbf24" : "#d97706"} stroke="#451a03" strokeWidth={view.span / 700} />
+                      <polygon points={`${anchor.x},${anchor.y - s} ${anchor.x - s * 0.85},${anchor.y + s * 0.65} ${anchor.x},${anchor.y + s * 0.65}`}
+                        fill={selected ? "#f59e0b" : "#92400e"} stroke="#451a03" strokeWidth={view.span / 700} />
+                      <polygon points={`${anchor.x},${anchor.y - s} ${anchor.x + s * 0.3},${anchor.y - s * 0.45} ${anchor.x - s * 0.3},${anchor.y - s * 0.45}`}
+                        fill="#f8fafc" opacity={0.95} />
+                      {selected && (
+                        <text x={anchor.x} y={anchor.y - s - view.span / 60} textAnchor="middle" fontSize={view.span / 34}
+                          fill="#fde68a" stroke="#07182b" strokeWidth={view.span / 200} style={{ paintOrder: "stroke", pointerEvents: "none" }}>
+                          {f.label}
+                        </text>
+                      )}
+                    </g>
+                  );
+                }
+                const rx = f.rx ?? 2; const ry = f.ry ?? 1.4;
+                return (
+                  <g key={f.id} style={cursor} onClick={click}>
+                    <title>{f.label} — tap for card and PYQs</title>
+                    <ellipse cx={anchor.x} cy={anchor.y} rx={rx} ry={ry} fill={st.fill}
+                      stroke={st.stroke} strokeOpacity={selected ? 1 : 0.65}
+                      strokeWidth={view.span / (selected ? 160 : 320)}
+                      strokeDasharray={f.kind === "lake" || f.kind === "greenland" ? undefined : `${view.span / 70} ${view.span / 140}`} />
+                    {f.kind === "desert" && <ellipse cx={anchor.x} cy={anchor.y} rx={rx} ry={ry} fill="url(#atlas-desert-dots)" pointerEvents="none" />}
+                    {f.kind === "grassland" && <ellipse cx={anchor.x} cy={anchor.y} rx={rx} ry={ry} fill="url(#atlas-grass-hatch)" pointerEvents="none" />}
+                    <circle cx={anchor.x} cy={anchor.y} r={view.span / (selected ? 90 : 140)}
+                      fill={selected ? "#f5c451" : st.stroke} stroke="#07182b" strokeWidth={view.span / 700} />
+                    {selected && (
+                      <text x={anchor.x} y={anchor.y - ry - view.span / 70} textAnchor="middle" fontSize={view.span / 34}
+                        fill="#e8eef4" stroke="#07182b" strokeWidth={view.span / 200} style={{ paintOrder: "stroke", pointerEvents: "none" }}>
+                        {f.label}
+                      </text>
+                    )}
+                  </g>
+                );
+              })}
+            </g>
+          )}
           {routeSegments?.map((seg, i) => {
             const points = seg.map(([lng, lat]) => { const p = proj(lat, lng); return `${p.x},${p.y}`; }).join(" ");
             return (
