@@ -1,13 +1,13 @@
 // Daily geopolitics stories — verified developments only.
 //
 // No live news feed is connected. This is a hand-verified set, last
-// checked 30 Dec 2026; every story shows its event date and source link,
+// checked 31 Dec 2026; every story shows its event date and source link,
 // and claims are attributed where reporting differs. To refresh: verify
 // each new item against at least two published sources, replace the
 // oldest stories, and update NEWS_VERIFIED. Never invent news, quotes,
 // figures or dates.
 
-export const NEWS_VERIFIED = "30 Dec 2026";
+export const NEWS_VERIFIED = "31 Dec 2026";
 
 export interface NewsStory {
   id: string;
@@ -27,6 +27,98 @@ export interface NewsStory {
 
 export const NEWS_STORIES: NewsStory[] = [
   {
+    id: "us-strike-cuba-dec-2026",
+    date: "28–30 Dec 2026",
+    tag: "Americas · Use of force / UN Charter",
+    title: "US strikes Havana; Security Council ends without action",
+    hook: "American warplanes hit a Havana naval shipyard, Cuba broke diplomatic ties — and the UN Security Council could not act, because the striker holds a veto.",
+    whatHappened: [
+      "Early on 28 December 2026, US warplanes struck a naval shipyard and military facility in the port of Havana. President Trump said the target was a Cuban drone and missile programme that could threaten the United States; Cuban President Miguel Díaz-Canel rejected that, saying Cuba has no offensive weapons intended to strike US territory. Cuban authorities said one person was injured, armed-forces infrastructure was damaged and a small fire was put out (The Hindu and News18, 28 December; Al Jazeera, 29 December).",
+      "Cuba's Foreign Minister Bruno Rodríguez announced Havana was severing diplomatic relations with Washington and called for urgent UN General Assembly and Security Council meetings. India reacted on 28 December: the MEA called the strike 'deeply concerning', urged restraint, respect for sovereignty and territorial integrity, and a return to dialogue — but stopped short of directly condemning Washington, unlike BRICS partners China and South Africa, whose language was far sharper (The Wire, 28–29 December).",
+      "On 29 December the UN Security Council held an emergency session. Secretary-General António Guterres condemned the strikes as a violation of international law; Russia, China and France condemned them, and the UK said it had not seen evidence that would justify the action in international law. US ambassador Mike Waltz defended the strike as protecting the American homeland. The three-hour meeting ended without a resolution or joint statement — any binding resolution would face a US veto (USA Today, 29 December; AP/AFP reporting, 30 December).",
+      "Not confirmed: no public evidence of the alleged Cuban drone programme has appeared in reporting, and more than 100 international-law scholars signed a joint letter saying there was neither Security Council authorisation nor evidence of an imminent Cuban attack (ANI, 30 December). The US justification therefore stays an attributed claim here, not a settled fact.",
+    ],
+    background: [
+      "Al Jazeera notes this is President Trump's third major military assault of 2026, after Venezuela and Iran. Cuba lies only about 145 km (90 miles) from Florida, and the strike is described in reporting as the most significant US attack on Cuba since the failed Bay of Pigs invasion of April 1961.",
+      "India–Cuba ties date to the 1959 revolution: New Delhi was among the first to recognise the new government and hosted Che Guevara that year (The Wire). That history is part of why India's calibrated wording — sovereignty language without condemnation — is itself the story for GS-2.",
+    ],
+    arguments: [
+      {
+        side: "Washington's case",
+        points: [
+          "A hostile drone/missile capability 145 km from Florida is, in the US telling, a growing offensive threat that pre-emptive action had to remove.",
+          "The strike was limited and targeted at military facilities, not a war of conquest — proportionality as justification.",
+        ],
+      },
+      {
+        side: "The critics' case",
+        points: [
+          "The UN Charter prohibits force except in self-defence against an armed attack (Article 51) or with Security Council authorisation; neither was shown, Guterres and the scholars' letter argue.",
+          "If the evidence is not published, 'pre-emption' becomes a blank cheque — and the veto means the Council cannot even formally object.",
+          "India's middle path protects its US partnership but dilutes its own sovereignty-first principle when applied to others.",
+        ],
+      },
+    ],
+    prelims: [
+      "UN Charter Article 2(4) prohibits the threat or use of force; Article 51 preserves self-defence if an armed attack occurs — the legal core of this dispute.",
+      "The Security Council's five permanent members hold vetoes; the General Assembly has no veto but its resolutions are not binding.",
+      "Havana is Cuba's capital and largest port, about 145 km from Florida across the Straits of Florida.",
+      "Bay of Pigs (April 1961): failed invasion by CIA-trained Cuban exiles.",
+    ],
+    mains:
+      "Mains angle (GS-2): 'Use of force without Security Council authorisation tests the rules-based order.' Structure: Article 2(4) vs pre-emptive self-defence claims; the veto as a structural limit on collective security; India's calibrated reaction as strategic autonomy in practice (principle stated, partner not condemned); and the split inside BRICS. Contrast with India's sharper language in other sovereignty cases to show how interests calibrate principles.",
+    countries: ["CUB", "USA", "IND"],
+    sourceLabel: "The Hindu and News18 on India's reaction, 28 Dec 2026; The Wire, 28–29 Dec 2026; Al Jazeera, 29 Dec 2026; USA Today on the UNSC session, 29 Dec 2026; AP/AFP reporting, 30 Dec 2026",
+    sourceUrl: "https://www.thehindu.com/news/national/india-deeply-concerned-over-cuba-strike-calls-for-restraint/article71866085.ece",
+  },
+  {
+    id: "pentagon-china-report-dec-2026",
+    date: "29–30 Dec 2026",
+    tag: "India–China · Neighbourhood",
+    title: "Pentagon: China eyed bases in four of India's neighbours",
+    hook: "A US report says Beijing likely considered military bases in Pakistan, Bangladesh, Myanmar and Sri Lanka — while its Arunachal claim, Tibet dam and Pakistan support undercut its India outreach.",
+    whatHappened: [
+      "The Pentagon's 2026 annual report to Congress, 'Military and Security Developments Involving the People's Republic of China', was released on 29 December 2026. As reported on 30 December, it assesses that China has likely considered establishing military bases or facilities in 21 countries over the past decade — including four of India's neighbours: Pakistan, Bangladesh, Myanmar and Sri Lanka, plus Indonesia and Seychelles in India's maritime neighbourhood. Read the wording carefully: 'likely considered' is an assessment of interest, and the report itself notes this does not mean bases were built or agreements secured (Outlook India and New Kerala/PTI, 30 December).",
+      "The report says the PLA is particularly interested in military access along key maritime trade routes, including the Strait of Malacca and the Strait of Hormuz — the two chokepoints that frame India's own trade simulation on this site.",
+      "On India–China ties, the Pentagon says Beijing spent 2025 trying to improve relations — reducing PLA deployments along the border, resuming direct Beijing–New Delhi flights and hosting PM Modi for the first time in seven years — but that three things undercut the effort: China's leadership extending its 'core interest' definition to its sovereignty claim over Arunachal Pradesh, construction of the controversial Yarlung Tsangpo dam upstream of India, and PRC support to Pakistan during the May 2025 Pahalgam crisis that led to Operation Sindoor (The Hindu BusinessLine and The Week, 30 December).",
+      "The report also tracks China's deepening defence partnership with Pakistan, including J-10 fighter deliveries (20 aircraft received by May 2025, per the report as cited in Indian reporting). A reported Bangladeshi agreement for 20 J-10CE aircraft appears in some coverage; treat that figure as single-report and attributed. Above all: this is a US government assessment, not a neutral finding — every claim on this card is the Pentagon's, and Beijing's response is not in these reports.",
+    ],
+    background: [
+      "The Yarlung Tsangpo flows from Tibet into India as the Siang and then the Brahmaputra; India has pressed China for hydrological data and transparency on the upstream mega-dam, fearing downstream flow and flood risks (The Hindu BusinessLine).",
+      "'Core interest' is Beijing's term for issues it treats as non-negotiable; the Pentagon says the list now covers Taiwan, the South China Sea, the Senkaku Islands and Arunachal Pradesh, drawing on China's May 2025 national security white paper.",
+    ],
+    arguments: [
+      {
+        side: "Why the report matters for India",
+        points: [
+          "Even 'considered' bases in all four land/maritime neighbours map an encirclement concern India must plan against — ports, airfields and access agreements compound quietly.",
+          "Arunachal as 'core interest', an upstream dam and wartime support to Pakistan are structural irritants that summit warmth does not remove.",
+          "Chokepoint access (Malacca, Hormuz) links China's neighbourhood moves directly to India's energy and trade security.",
+        ],
+      },
+      {
+        side: "Why to read it with caution",
+        points: [
+          "It is Washington's assessment, published amid US–China rivalry; threat inflation serves US alliance-building in the Indo-Pacific.",
+          "'Likely considered' over a decade is not a base, an agreement or host-country consent — several listed states balance between Delhi and Beijing.",
+          "The same report records real de-escalation steps in 2025; selective reading in either direction misleads.",
+        ],
+      },
+    ],
+    prelims: [
+      "Yarlung Tsangpo (Tibet) → Siang (Arunachal Pradesh) → Brahmaputra (Assam): one river, three names.",
+      "LAC = Line of Actual Control, the de facto India–China boundary.",
+      "Malacca Strait links the Andaman Sea to the South China Sea; Hormuz is the Persian Gulf's only sea exit.",
+      "J-10/J-10CE are Chinese fighters; the JF-17 is jointly developed by China and Pakistan.",
+      "Seychelles and Indonesia appear in the report's 21-country list alongside Pakistan, Bangladesh, Myanmar and Sri Lanka.",
+    ],
+    mains:
+      "Mains angle (GS-2/GS-3): 'India–China engagement and strategic competition now run in parallel.' Structure: the 2025 thaw (flights, summit, fewer troops) vs structural competition (Arunachal claim, Yarlung Tsangpo dam, Pakistan arms, neighbourhood access); India's answers — Neighbourhood First delivery, Indian Ocean partnerships (Seychelles, Indonesia), border infrastructure and water diplomacy; and a critical note on using a rival power's assessment as evidence. The dam also opens a GS-3 water-security paragraph: upstream infrastructure as leverage.",
+    countries: ["IND", "CHN", "PAK", "BGD", "MMR", "LKA"],
+    sourceLabel: "The Hindu BusinessLine, 30 Dec 2026; Outlook India, 30 Dec 2026; The Week, 30 Dec 2026; New Kerala (PTI), 30 Dec 2026 — all reporting the Pentagon's 2026 China Military Power report",
+    sourceUrl: "https://www.thehindubusinessline.com/news/pentagon-flags-arunachal-claim-tibet-dam-and-pakistan-support-will-undercut-chinas-india-outreach/article71873222.ece",
+  },
+  {
     id: "hasina-petrapole-dec-2026",
     date: "28–30 Dec 2026",
     tag: "India–Bangladesh · Extradition",
@@ -36,6 +128,7 @@ export const NEWS_STORIES: NewsStory[] = [
       "Former Bangladesh PM Sheikh Hasina, in India since August 2024 and sentenced to death in absentia by Bangladesh's International Crimes Tribunal in November 2025, travelled to the Petrapole–Benapole land border on 28 December 2026 and spoke to reporters in public for the first time since August 2024 — but she could not cross into Bangladesh and returned towards Kolkata/Delhi, saying she would try again next month: 'I will try again, again and again' (ANI reporting, 28 December). Her claims that the gate was locked against her and stones were pelted are her and ANI's account; they were not independently verified at the time, so treat them as attributed claims.",
       "On 29 December, Bangladesh's State Minister for Foreign Affairs Humaiun Kobir summoned Indian High Commissioner Dinesh Trivedi to the Padma state guest house in Dhaka and handed over a formal protest, alleging Indian government resources facilitated her appearance at the border. Dhaka's position: she can return only through the bilateral extradition treaty, not by walking in at the border. Kobir told reporters India had assured Dhaka this would not repeat in January — that assurance is his claim; no Indian public confirmation was found in reports, so it stays attributed to him, not stated as fact.",
       "India replied on 29 December (reported 30 December): the MEA rejected Dhaka's allegations as baseless, said Hasina had written to the Foreign Secretary on 24 December conveying her voluntary decision to return and that this was shared with Bangladesh, and defended the security cover by citing a foiled plot — three men arrested by West Bengal Police near Bongaon the day before for allegedly plotting to assassinate her. On extradition, India said the process requires careful consideration at multiple levels, including the judicial one, while noting her stated wish to return voluntarily.",
+      "Inside Bangladesh, the fallout turned into a security operation: on 29 December Dhaka launched a nationwide joint operation by the army, police, Border Guard Bangladesh, the Special Response Battalion and intelligence agencies, Home Minister Salahuddin Ahmed announced, to eliminate 'terrorism' and restore public order (reported 30 December). Local media reports put deaths in violence since 26 December at at least 17, with 45 police personnel injured on 28 December alone (Central Police Hospital figures) — those tolls are attributed reports, not independently verified counts. Troops were deployed in districts including Jashore, Gopalganj (Hasina's home district), Khulna, Bagerhat and Narail.",
     ],
     background: [
       "Hasina fled to India in August 2024 after a mass uprising ended her government. Bangladesh sent a fresh extradition request on 27 December 2026; its ICT chief prosecutor had warned she would be arrested immediately if seen at the border. Reuters reported some 300 Awami League supporters set out from Kolkata towards the border on 28 December, with security tight on both sides and crossings suspended for two days.",
@@ -65,9 +158,9 @@ export const NEWS_STORIES: NewsStory[] = [
       "Summoning an envoy is a formal diplomatic protest — stronger than a statement, short of expulsion.",
     ],
     mains:
-      "Mains angle (GS-2): 'Hasina's attempted return is a stress test for India–Bangladesh relations.' Structure: extradition (legal process) vs shelter/asylum (political decision) vs voluntary return; Dhaka's reset with Delhi vs the Awami League factor; border security and Petrapole trade disruption; Northeast connectivity. Note how the story moved in 48 hours from 'border drama' to state-to-state friction — that escalation ladder is the analytical point.",
+      "Mains angle (GS-2): 'Hasina's attempted return is a stress test for India–Bangladesh relations.' Structure: extradition (legal process) vs shelter/asylum (political decision) vs voluntary return; Dhaka's reset with Delhi vs the Awami League factor; border security and Petrapole trade disruption; Northeast connectivity. Note how the story moved in 48 hours from 'border drama' to state-to-state friction — that escalation ladder is the analytical point. The 29 December joint operation adds the domestic layer: law-and-order and a crackdown on the banned Awami League's networks inside Bangladesh, which for India means border stability and the extradition question now move together.",
     countries: ["IND", "BGD"],
-    sourceLabel: "The Daily Star, 30 Dec 2026; Deccan Herald and India TV on the MEA statement, 30 Dec 2026; Reuters/TBS News/ANI, 28–29 Dec 2026",
+    sourceLabel: "Moneycontrol (PTI) and Dawn on the joint operation, 30 Dec 2026; The Daily Star, 30 Dec 2026; Deccan Herald and India TV on the MEA statement, 30 Dec 2026; Reuters/TBS News/ANI, 28–29 Dec 2026",
     sourceUrl: "https://www.thedailystar.net/news/bangladesh/diplomacy/news/extradite-hasina-stop-repeat-border-drama-4373191",
   },
   {
@@ -75,8 +168,9 @@ export const NEWS_STORIES: NewsStory[] = [
     date: "16–30 Dec 2026",
     tag: "Chokepoint · Energy security",
     title: "Hormuz squeeze: tankers hit, an Indian seafarer killed",
-    hook: "Threat level 'severe', transits down to ~35 a day — and on 28 December a drone attack killed an Indian seafarer aboard MV Ocean Freedom.",
+    hook: "Threat level 'severe', an Indian seafarer killed on 28 December — and now the Houthis threaten Yanbu, the Red Sea port that was Hormuz's bypass.",
     whatHappened: [
+      "Update, 29–30 December: the crisis widened from Hormuz to the Red Sea. Late on 29 December Yemen's Houthis said they had attacked energy facilities in Saudi Arabia's Najran and Jazan regions and an Aramco pumping station east of Yanbu, and the Houthi-run Humanitarian Operations Coordination Centre ordered the immediate evacuation of seven Saudi Red Sea ports — Jeddah, King Abdullah Port, Yanbu Commercial Port, King Fahd Industrial Port in Yanbu, Rabigh, Jazan and the Port of NEOM — urging shipping companies to cancel voyages or risk being targeted. There was no Saudi confirmation of the claimed strikes; the Houthis said the move answered Saudi attacks on Yemeni ports and commercial vessels at Ras Isa (Reuters reporting, 30 December). Hours later, on 30 December, UKMTO alert 280-26 reported a tanker struck by an unknown projectile at Saudi Aramco's Jazan refinery, crew safe, no environmental damage identified. The same week, South Korea's parliament voted 215–14 on 29 December to extend its Cheonghae naval unit's mandate to 31 December 2027 and widen its area from the Gulf of Aden to waters south of Oman, closer to Hormuz, adding a patrol aircraft and unmanned mine-countermeasure equipment (personnel capped at 395); Iran warned Seoul it would be held responsible for the consequences. Not confirmed: the IRGC's 30 December claim that two tankers exploded and caught fire in Hormuz on 'unauthorised routes' — the vessels were not named and there is no independent confirmation, so it stays a claim.",
       "Update, 27–30 December: the Joint Maritime Information Center (JMIC) warned on 27 December that further tanker attacks in Hormuz were 'highly likely', keeping the threat level severe — 251 confirmed maritime security incidents in the Middle East since 1 March 2026 and 16 ships hit in the strait in December alone (JMIC advisory via UKMTO). A tanker was hit 18 nautical miles northeast of Khasab, Oman, on 27 December (crew safe, UKMTO), and another inbound tanker was struck by an unknown projectile late on 29 December (UKMTO alert 279-26; crew safe, attacker not named). Transits over 24–26 December ran at roughly 35 a day against a pre-conflict norm near 138, with some 310 ships stationary at eight anchorages including Fujairah and Khor Fakkan.",
       "On 28 December the Antigua and Barbuda-flagged MV Ocean Freedom, carrying 17 Indian seafarers, was hit in a drone attack in the strait and diverted to Khor Fakkan, UAE. Indian seafarer Tudar Bellarmine Fernando died of his injuries; the other 16 are safe. India's MEA condemned the attack 'in the strongest terms' on 29 December and said the regional death toll of Indian seafarers had reached at least 16. The MEA did not name the attacker — so neither do we: this remains 'drone attack, attacker not named by MEA'.",
       "Not confirmed: Iranian IRGC/navy claims over the Christmas period that tankers struck naval mines (the counts in different claims do not match) have no independent confirmation. They are claims, not facts, and are labelled that way here.",
@@ -113,12 +207,14 @@ export const NEWS_STORIES: NewsStory[] = [
       "UKMTO = UK Maritime Trade Operations, the reporting centre for shipping incidents in the region; JMIC = Joint Maritime Information Center, whose warnings UKMTO publishes. AIS = Automatic Identification System, the ship-tracking transponder.",
       "Khasab is the port of Oman's Musandam exclave on the strait's southern shore; Fujairah and Khor Fakkan (UAE) lie outside the strait on the Gulf of Oman — hence bypass anchorages.",
       "Antigua and Barbuda is a flag-of-convenience registry: a ship's flag does not tell you the owner or crew nationality — Ocean Freedom's crew was Indian, its flag Antiguan.",
+      "Yanbu is Saudi Arabia's Red Sea oil export hub — the East–West pipeline brings Gulf crude there, bypassing Hormuz; Jeddah is the kingdom's biggest Red Sea port and Jazan sits in the south-west near Yemen.",
+      "South Korea's Cheonghae unit has been on anti-piracy duty in the Gulf of Aden since 2009; its widened area reaches waters south of Oman. HOCC = Humanitarian Operations Coordination Centre, the Houthi-run body that sends notices to shipping.",
     ],
     mains:
-      "Mains angle (GS-2/GS-3): 'Chokepoint geopolitics has made energy security a function of geography.' Structure: India's import dependence → Hormuz/Bab-el-Mandeb exposure → diversification (other suppliers, strategic petroleum reserves, pipelines, renewables) → maritime diplomacy (Indian Navy presence, IORA, QUAD logistics) → conclusion on resilience vs self-sufficiency. Two December additions: 310 ships jammed at bypass anchorages show the workaround is itself capacity-limited — risk comes from the strait moving slowly, not only closing; and Ocean Freedom adds the human cost — India is among the world's largest seafarer-supplying nations, so a chokepoint crisis is an energy question and a crew-safety/diaspora question at once.",
-    countries: ["IRN", "OMN", "ARE", "IRQ", "SAU", "IND", "ATG"],
-    sourceLabel: "Gulf News live updates, 30 Dec 2026 (UKMTO alert 279-26); The Hindu BusinessLine and IANS on MV Ocean Freedom, 29 Dec 2026; JMIC advisory 126 via UKMTO, 27 Dec 2026; Seatrade Maritime 2026 review, 23 Dec 2026",
-    sourceUrl: "https://gulfnews.com/uae/middle-east-war-trump-claims-total-control-of-strait-of-hormuz-as-two-tankers-hit-off-oman-1.500798954",
+      "Mains angle (GS-2/GS-3): 'Chokepoint geopolitics has made energy security a function of geography.' Structure: India's import dependence → Hormuz/Bab-el-Mandeb exposure → diversification (other suppliers, strategic petroleum reserves, pipelines, renewables) → maritime diplomacy (Indian Navy presence, IORA, QUAD logistics) → conclusion on resilience vs self-sufficiency. Two December additions: 310 ships jammed at bypass anchorages show the workaround is itself capacity-limited — risk comes from the strait moving slowly, not only closing; and Ocean Freedom adds the human cost — India is among the world's largest seafarer-supplying nations, so a chokepoint crisis is an energy question and a crew-safety/diaspora question at once. And the 29 December Houthi evacuation order for Yanbu and six other Saudi Red Sea ports shows the bypass itself is now in the line of fire — Hormuz and Bab-el-Mandeb risks are compounding, not alternating.",
+    countries: ["IRN", "OMN", "ARE", "IRQ", "SAU", "YEM", "KOR", "IND", "ATG"],
+    sourceLabel: "Reuters via The Hindu and Al Jazeera on the Houthi port-evacuation order, 30 Dec 2026; Gulf News (UKMTO alerts 279-26 and 280-26), 30 Dec 2026; Reuters via Channel News Asia on the Cheonghae vote, 29 Dec 2026; The Hindu BusinessLine and IANS on MV Ocean Freedom, 29 Dec 2026; JMIC advisory 126 via UKMTO, 27 Dec 2026",
+    sourceUrl: "https://www.thehindu.com/news/international/yemens-houthis-say-they-attacked-energy-facilities-across-saudi-arabia/article71871095.ece",
   },
   {
     id: "korea-nuclear-submarine-dec-2026",
@@ -251,91 +347,5 @@ export const NEWS_STORIES: NewsStory[] = [
     countries: ["IND", "BEL", "DEU", "FRA"],
     sourceLabel: "European Commission press release IP/26/2838, 16 Dec 2026; European Parliament Research briefing, 16 Dec 2026; The Hindu",
     sourceUrl: "https://www.thehindu.com/news/national/india-european-union-free-trade-agreement-why-is-it-called-the-mother-of-all-deals/article71826226.ece",
-  },
-  {
-    id: "india-us-interim-2026",
-    date: "14 Dec 2026",
-    tag: "Trade deal · India–US",
-    title: "India–US interim trade deal at the Miami G20",
-    hook: "A signing ceremony in Miami, a $500 billion target — and legal text still to be scrubbed. Read the fine print.",
-    whatHappened: [
-      "On 14 December 2026, on the sidelines of the G20 Leaders' Summit in Miami (Doral, Florida), India and the US held a signing ceremony for an interim bilateral trade agreement — Commerce Minister Piyush Goyal and USTR Jamieson Greer signing in the presence of PM Modi and President Trump, as reported by News18 and Moneycontrol.",
-      "Both sides restate 'Mission 500': $500 billion in bilateral trade by 2030. Reports put the expected US tariff on eligible Indian goods around 17–18% (down from a 50% peak in 2025), with dairy and staple agriculture kept out; however, at least one summary of the joint statement notes the statement itself does not name a tariff rate, and Indian officials said legal scrubbing would take two to three months before the deal takes effect. Treat the exact rate as reported, not settled text.",
-      "India signalled intent to buy large volumes of US energy, aircraft and technology goods over five years; generic pharmaceuticals reportedly retain tariff-free access.",
-    ],
-    background: [
-      "Talks for a Bilateral Trade Agreement began in February 2025 with the Mission 500 target. A February 2026 interim framework envisaged 18% US tariffs; days later the US Supreme Court struck down the emergency-tariff basis (6–3, 20 February), forcing renegotiation under other authorities (Section 301 investigations).",
-      "That legal churn is the story: tariff certainty, not just the rate, is what exporters price in.",
-    ],
-    arguments: [
-      {
-        side: "Why Delhi calls it a win",
-        points: [
-          "Labour-intensive exports (textiles, leather, footwear, gems) regain competitiveness versus Asian rivals facing higher duties.",
-          "Agriculture/dairy red lines held; energy and defence-tech purchases deepen the strategic partnership.",
-        ],
-      },
-      {
-        side: "Why sceptics urge caution",
-        points: [
-          "An interim deal under Section 301 can be revised by Washington; purchase commitments create dependence.",
-          "If the final legal text differs from headlines, exporters face another round of uncertainty.",
-        ],
-      },
-    ],
-    prelims: [
-      "Mission 500 = $500 billion India–US bilateral trade target by 2030 (announced Feb 2025).",
-      "Section 301 (US Trade Act 1974) = investigations into 'unfair' foreign trade practices; Section 122 = temporary balance-of-payments surcharge authority.",
-      "G20 summit December 2026 was hosted by the US in Miami/Doral, Florida.",
-      "Interim agreement ≠ comprehensive FTA; effect follows legal text + domestic procedures.",
-    ],
-    mains:
-      "Mains angle (GS-2/GS-3): 'India–US economic ties: partnership under tariff nationalism.' Cover: strategic convergence (Indo-Pacific, tech, defence) vs trade friction (tariffs, agriculture, digital trade), and India's hedging through EU/Canada/UK deals in the same month.",
-    countries: ["IND", "USA"],
-    sourceLabel: "News18 and Moneycontrol reports, 15 Dec 2026 (tariff-rate reporting differs; legal scrubbing pending)",
-    sourceUrl: "https://www.moneycontrol.com/world/from-tariff-war-to-trade-deal-how-india-and-us-finally-sealed-the-pact-after-nearly-two-years-a-timeline-article-14103879.html",
-  },
-  {
-    id: "india-canada-cepa-2026",
-    date: "12 Dec 2026",
-    tag: "Trade deal · India–Canada",
-    title: "India–Canada CEPA concluded: a diplomatic turnaround",
-    hook: "Two years after ties hit rock bottom, Ottawa and Delhi concluded a comprehensive trade pact.",
-    whatHappened: [
-      "On 12 December 2026 in Ottawa, PM Modi and Canadian PM Mark Carney announced the conclusion of negotiations for a Comprehensive Economic Partnership Agreement (CEPA), per the joint statement issued by India's Commerce Ministry. Negotiations formally began 2 March 2026 and concluded after seven rounds; signing is targeted for 2027.",
-      "Al Jazeera and Indian reporting put barrier reduction/elimination at over 95% of bilateral commerce, with a shared ambition of roughly doubling trade by 2030 (figures cited as $50 billion / CAD 70 billion depending on the side and measure). Canada would eliminate duties on about 97.8% of tariff lines; India offers preferential access on about 84%, protecting sensitive sectors, with zero-duty access for items like potash and timber.",
-      "The visit also produced defence, nuclear-energy, space and mobility outcomes, and annual summit-level meetings alternating between capitals.",
-    ],
-    background: [
-      "Relations collapsed in 2023 over Canadian allegations of transnational crime linked to India, which Delhi rejected. The thaw began after Carney took office and invited Modi to the 2025 G7 in Canada; Carney visited India in March 2026.",
-      "Canada matters to India for potash (fertiliser), uranium/nuclear cooperation, critical minerals, energy, and a large Indian diaspora and student population — geography plus demography.",
-    ],
-    arguments: [
-      {
-        side: "The reset argument",
-        points: [
-          "Resource security (potash, uranium, critical minerals) and a G7 market diversify India's options.",
-          "Institutionalised annual summits and mobility arrangements stabilise a relationship prone to political shocks.",
-        ],
-      },
-      {
-        side: "The trust-deficit argument",
-        points: [
-          "The underlying security allegations were never publicly resolved; domestic politics in Canada can revive them.",
-          "CEPA still needs legal scrubbing, signing and approvals — benefits are 2027 at the earliest.",
-        ],
-      },
-    ],
-    prelims: [
-      "CEPA = Comprehensive Economic Partnership Agreement (goods + services + investment, broader than a plain FTA).",
-      "Potash: Canada (Saskatchewan) is the world's largest producer; India imports most of its potash for fertiliser.",
-      "Conclusion of negotiations (12 Dec 2026) precedes signing (targeted 2027) and entry into force.",
-      "Canada's capital Ottawa; largest city Toronto — a classic blank-map pair.",
-    ],
-    mains:
-      "Mains angle (GS-2): 'India–Canada reset shows economic statecraft repairing political ruptures.' Points: what changed (leadership, G7 invite, trade logic), what hasn't (security trust, diaspora politics), and India's resource-security interest in Canada.",
-    countries: ["IND", "CAN"],
-    sourceLabel: "India Commerce Ministry joint statement, 12 Dec 2026; Al Jazeera explainer, 13 Dec 2026",
-    sourceUrl: "https://www.aljazeera.com/news/2026/12/13/india-canada-announce-trade-deal-how-do-they-each-gain",
   },
 ];
