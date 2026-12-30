@@ -11,6 +11,11 @@ import { DEEP, CONTINENT_PHYSICAL, CHOKEPOINTS, TRADE_ROUTES, RESOURCES_ATLAS, D
 import { PYQS, type Pyq } from "./data/pyqs";
 import { FEATURES, PEAK_LADDER, type GeoFeature, type FeatureKind } from "./data/features";
 import { SUMMITS, SUMMITS_VERIFIED, type Summit } from "./data/summits";
+import { NEWS_STORIES, NEWS_VERIFIED, type NewsStory } from "./data/news";
+import {
+  addPending, clearPending, lastAsked, loadPending, newClientRef, recordAsked,
+  removePending, setPendingMistakeResolved, type Submission,
+} from "./progress-store";
 
 const CONTINENTS = ["Africa", "Asia", "Europe", "North America", "South America", "Oceania"];
 const byCode = new Map(COUNTRIES.map((c) => [c.cca3, c]));
@@ -41,11 +46,52 @@ const pick = <T,>(arr: T[], n: number) => shuffle(arr).slice(0, n);
 type MasteryMap = Map<string, { cca3: string; state: string; correct: number; wrong: number }>;
 type ProgressData = {
   mastery: { cca3: string; state: string; correct: number; wrong: number }[];
-  attempts: { id: number; kind: string; score: number; total: number; durationSec: number; createdAt: string }[];
-  mistakes: { id: number; kind: string; cca3: string | null; prompt: string; correctAnswer: string; userAnswer: string; resolved: boolean; createdAt: string }[];
+  attempts: { id: number; kind: string; score: number; total: number; durationSec: number; createdAt: string; clientRef?: string | null; pending?: boolean }[];
+  mistakes: { id: number; kind: string; cca3: string | null; prompt: string; correctAnswer: string; userAnswer: string; resolved: boolean; createdAt: string; pendingRef?: string; answerIndex?: number }[];
   opinions: { id: number; promptId: string; cca3: string | null; prompt: string; body: string; wordCount: number; createdAt: string }[];
 } | undefined;
 interface AnswerRecord { cca3: string | null; correct: boolean; prompt: string; correctAnswer: string; userAnswer: string }
+
+// Merge server progress with on-device submissions that could not reach
+// the server yet (e.g. guest on the public link). Pending rows are
+// labelled, never hidden, and disappear from here once they sync.
+function mergePending(server: ProgressData, pending: Submission[]): ProgressData {
+  if (pending.length === 0) return server;
+  const base = server ?? { mastery: [], attempts: [], mistakes: [], opinions: [] };
+  const serverRefs = new Set(base.attempts.map((a) => a.clientRef).filter(Boolean));
+  const fresh = pending.filter((s) => !serverRefs.has(s.clientRef));
+  if (fresh.length === 0) return server;
+  const mastery = new Map(base.mastery.map((m) => [m.cca3, { ...m }]));
+  const attempts = [...base.attempts];
+  const mistakes = [...base.mistakes];
+  fresh.forEach((s, si) => {
+    if (s.attemptKind) {
+      attempts.unshift({
+        id: -(si + 1), kind: s.attemptKind, score: s.score, total: s.total,
+        durationSec: s.durationSec, createdAt: s.createdAt, clientRef: s.clientRef, pending: true,
+      });
+    }
+    s.answers.forEach((a, ai) => {
+      if (a.cca3) {
+        const m = mastery.get(a.cca3) ?? { cca3: a.cca3, state: "seen", correct: 0, wrong: 0 };
+        if (a.correct) m.correct++; else m.wrong++;
+        m.state = m.correct >= 3 && m.correct / Math.max(1, m.correct + m.wrong) >= 0.75 ? "mastered" : "tested";
+        mastery.set(a.cca3, m);
+      }
+      if (!a.correct) {
+        mistakes.unshift({
+          id: -(si * 1000 + ai + 1), kind: s.kind, cca3: a.cca3, prompt: a.prompt,
+          correctAnswer: a.correctAnswer, userAnswer: a.userAnswer,
+          resolved: (s.resolvedMistakes ?? []).includes(ai), createdAt: s.createdAt,
+          pendingRef: s.clientRef, answerIndex: ai,
+        });
+      }
+    });
+  });
+  attempts.sort((x, y) => y.createdAt.localeCompare(x.createdAt));
+  mistakes.sort((x, y) => y.createdAt.localeCompare(x.createdAt));
+  return { mastery: [...mastery.values()], attempts, mistakes, opinions: base.opinions };
+}
 
 function masteryBadge(state: string | undefined) {
   if (state === "mastered") return <span className="text-[11px] font-semibold text-[var(--accent)]">● Mastered</span>;
@@ -71,7 +117,46 @@ export function App() {
   const progress = useQuery({ queryKey: ["progress"], queryFn: () => api.getProgress({}) });
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["progress"] });
   const markSeen = useMutation({ mutationFn: (cca3: string) => api.markSeen({ cca3 }), onSuccess: invalidate, onError: () => {} });
-  const mastery = useMemo(() => new Map((progress.data?.mastery ?? []).map((m) => [m.cca3, m])), [progress.data]);
+  const [pending, setPending] = useState<Submission[]>(() => loadPending());
+  const data = useMemo(() => mergePending(progress.data, pending), [progress.data, pending]);
+  const mastery = useMemo(() => new Map((data?.mastery ?? []).map((m) => [m.cca3, m])), [data]);
+
+  // Save a finished round: server first (one idempotent call carrying
+  // answers + attempt together). If the server refuses (guest on the
+  // public link, offline), keep it on this device and say so — never
+  // silently drop a test or a mistake again.
+  const saveResult = async (sub: Submission): Promise<"saved" | "device"> => {
+    try {
+      await api.saveTestResult({
+        clientRef: sub.clientRef, kind: sub.kind, attemptKind: sub.attemptKind,
+        score: sub.score, total: sub.total, durationSec: sub.durationSec, answers: sub.answers,
+      });
+      setPending(removePending(sub.clientRef));
+      invalidate();
+      return "saved";
+    } catch {
+      setPending(addPending(sub));
+      return "device";
+    }
+  };
+  // Retry on-device submissions whenever the app loads.
+  useEffect(() => {
+    const queued = loadPending();
+    if (queued.length === 0) return;
+    void (async () => {
+      for (const sub of queued) {
+        try {
+          await api.saveTestResult({
+            clientRef: sub.clientRef, kind: sub.kind, attemptKind: sub.attemptKind,
+            score: sub.score, total: sub.total, durationSec: sub.durationSec, answers: sub.answers,
+          });
+          setPending(removePending(sub.clientRef));
+        } catch { /* still on device; stays visible in Progress */ }
+      }
+      invalidate();
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const openCountry = (c: Country, fly = true) => {
     setSelected(c);
@@ -106,20 +191,20 @@ export function App() {
         </nav>
       </header>
       <main className="px-4 pb-10 max-w-6xl mx-auto w-full">
-        {view === "map" && <MapHome selected={selected} openCountry={openCountry} focus={mapFocus} setFocus={setMapFocus} mastery={mastery} go={setView} goSummit={(id) => { setSummitPreset(id); setView("summits"); }} goPhysical={goPhysical} goTrade={goTrade} onDone={invalidate} />}
-        {view === "continents" && <ContinentsView openCountry={openOnMap} mastery={mastery} attempts={progress.data?.attempts ?? []} goTest={(c) => { setTestPreset(c); setView("test"); }} goPhysical={goPhysical} />}
+        {view === "map" && <MapHome selected={selected} openCountry={openCountry} focus={mapFocus} setFocus={setMapFocus} mastery={mastery} go={setView} goSummit={(id) => { setSummitPreset(id); setView("summits"); }} goPhysical={goPhysical} goTrade={goTrade} onDone={invalidate} saveResult={saveResult} />}
+        {view === "continents" && <ContinentsView openCountry={openOnMap} mastery={mastery} attempts={data?.attempts ?? []} goTest={(c) => { setTestPreset(c); setView("test"); }} goPhysical={goPhysical} />}
         {view === "countries" && <CountriesView openCountry={openOnMap} mastery={mastery} />}
-        {view === "physical" && <PhysicalView key={physicalPreset ?? "default"} preset={physicalPreset} openCountry={openOnMap} goTrade={goTrade} goSummit={(id) => { setSummitPreset(id); setView("summits"); }} goSummitOrg={goSummitOrg} onDone={invalidate} />}
-        {view === "practice" && <PracticeView onDone={invalidate} />}
-        {view === "test" && <TestView key={testPreset} preset={testPreset} data={progress.data} onDone={invalidate} />}
-        {view === "pyqs" && <PyqView onDone={invalidate} openCountry={openOnMap} goPhysical={goPhysical} goTrade={goTrade} goSummitOrg={goSummitOrg} />}
-        {view === "trade" && <TradeView key={tradePreset ?? "default"} preset={tradePreset} openCountry={openOnMap} goPhysical={goPhysical} onDone={invalidate} />}
-        {view === "summits" && <SummitsView key={summitPreset ?? "all"} preset={summitPreset} openCountry={openOnMap} goPhysical={goPhysical} goTrade={goTrade} onDone={invalidate} /> }
-        {view === "daily" && <DailyView data={progress.data} onDone={invalidate} openCountry={openOnMap} goDailyTest={() => { setTestPreset("Daily"); setView("test"); }} />}
-        {view === "progress" && <ProgressView data={progress.data} loading={progress.isPending} onDone={invalidate} openCountry={openOnMap} />}
-        {view === "stages" && <StagesView attempts={progress.data?.attempts ?? []} go={setView} goTest={(c) => { setTestPreset(c); setView("test"); }} />}
+        {view === "physical" && <PhysicalView key={physicalPreset ?? "default"} preset={physicalPreset} openCountry={openOnMap} goTrade={goTrade} goSummit={(id) => { setSummitPreset(id); setView("summits"); }} goSummitOrg={goSummitOrg} onDone={invalidate} saveResult={saveResult} />}
+        {view === "practice" && <PracticeView onDone={invalidate} saveResult={saveResult} />}
+        {view === "test" && <TestView key={testPreset} preset={testPreset} data={data} onDone={invalidate} saveResult={saveResult} />}
+        {view === "pyqs" && <PyqView onDone={invalidate} openCountry={openOnMap} goPhysical={goPhysical} goTrade={goTrade} goSummitOrg={goSummitOrg} saveResult={saveResult} />}
+        {view === "trade" && <TradeView key={tradePreset ?? "default"} preset={tradePreset} openCountry={openOnMap} goPhysical={goPhysical} onDone={invalidate} saveResult={saveResult} />}
+        {view === "summits" && <SummitsView key={summitPreset ?? "all"} preset={summitPreset} openCountry={openOnMap} goPhysical={goPhysical} goTrade={goTrade} onDone={invalidate} saveResult={saveResult} /> }
+        {view === "daily" && <DailyView data={data} onDone={invalidate} openCountry={openOnMap} goDailyTest={() => { setTestPreset("Daily"); setView("test"); }} goTrade={goTrade} goSummitOrg={goSummitOrg} />}
+        {view === "progress" && <ProgressView data={data} loading={progress.isPending && pending.length === 0} onDone={invalidate} openCountry={openOnMap} onPendingResolved={(ref, idx, resolved) => setPending(setPendingMistakeResolved(ref, idx, resolved))} onResetLocal={() => { clearPending(); setPending([]); }} />}
+        {view === "stages" && <StagesView attempts={data?.attempts ?? []} go={setView} goTest={(c) => { setTestPreset(c); setView("test"); }} />}
         <footer className="mt-10 border-t border-[var(--border)] pt-3 text-xs text-[var(--dim)] leading-relaxed">
-          Data sources &amp; last verified 24 Dec 2026: country basics (capital, currency, language, neighbours) from the mledoze/countries dataset (ODbL) · map boundaries bundled in the app (Meta published country geometry, simplified) so maps draw locally with no external requests · deep notes written for UPSC revision, qualitative facts only, no invented statistics · PYQs cross-checked against published UPSC Prelims papers/keys · chokepoint oil figures from U.S. EIA World Oil Transit Chokepoints (2024) where shown, otherwise labelled “not yet sourced”. Summits dataset last verified 24 Dec 2026 — real events only, tentative future dates labelled. Physical features (rivers, lakes, mountains, deserts, grasslands, Greenland) are bundled approximate course/region shapes for learning; facts are qualitative, and the only figures shown are cross-checked continental-highest-peak heights. PYQ bank: 32 verified UPSC Prelims questions, each cross-checked against published papers/keys (Dec 2026) and tagged to the country/feature/summit/route it is about; where no verified PYQ exists the card says so and any practice question is labelled practice, never PYQ. Boundaries are shown as published by the map provider; disputed areas are described neutrally.
+          Data sources &amp; last verified 24 Dec 2026: country basics (capital, currency, language, neighbours) from the mledoze/countries dataset (ODbL) · map boundaries bundled in the app (Meta published country geometry, simplified) so maps draw locally with no external requests · deep notes written for UPSC revision, qualitative facts only, no invented statistics · PYQs cross-checked against published UPSC Prelims papers/keys · chokepoint oil figures from U.S. EIA World Oil Transit Chokepoints (2024) where shown, otherwise labelled “not yet sourced”. Summits dataset last verified 24 Dec 2026 — real events only, tentative future dates labelled. Physical features (rivers, lakes, mountains, deserts, grasslands, Greenland) are bundled approximate course/region shapes for learning; facts are qualitative, and the only figures shown are cross-checked continental-highest-peak heights. PYQ bank: 32 verified UPSC Prelims questions, each cross-checked against published papers/keys (Dec 2026) and tagged to the country/feature/summit/route it is about; where no verified PYQ exists the card says so and any practice question is labelled practice, never PYQ. Daily geopolitics stories are hand-verified (last verified {NEWS_VERIFIED}, sources and event dates on each story; no live feed). Test results save to the server in one call, or on-device with a visible 'will sync' label if the server refuses (e.g. guest on the public link) — they are never silently dropped. Boundaries are shown as published by the map provider; disputed areas are described neutrally.
         </footer>
       </main>
     </div>
@@ -153,15 +238,15 @@ function SearchBox({ openCountry }: { openCountry: (c: Country) => void }) {
   );
 }
 
-function CountryCard({ c, openCountry, mastery, goSummit, goPhysical, goTrade, goSummitOrg, onDone }: {
+function CountryCard({ c, openCountry, mastery, goSummit, goPhysical, goTrade, goSummitOrg, onDone, saveResult }: {
   c: Country; openCountry: (c: Country) => void; mastery: MasteryMap; goSummit?: (id: string) => void;
   goPhysical?: (preset?: string) => void; goTrade?: (preset?: string) => void;
-  goSummitOrg?: (org: string) => void; onDone?: () => void;
+  goSummitOrg?: (org: string) => void; onDone?: () => void; saveResult?: LinkProps["saveResult"];
 }) {
   const hosted = SUMMITS.filter((x) => x.country === c.cca3);
   const featuresHere = FEATURES.filter((f) => f.countries.includes(c.cca3));
   const countryPyqs = PYQS.filter((q) => q.tags.includes(c.cca3));
-  const links: LinkProps = { openCountry, goPhysical, goTrade, goSummitOrg, onDone };
+  const links: LinkProps = { openCountry, goPhysical, goTrade, goSummitOrg, onDone, saveResult };
   const deep = DEEP[c.cca3];
   return (
     <article className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-4 sm:p-5" aria-label={`${c.name} card`}>
@@ -244,11 +329,11 @@ function CountryCard({ c, openCountry, mastery, goSummit, goPhysical, goTrade, g
   );
 }
 
-function MapHome({ selected, openCountry, focus, setFocus, mastery, go, goSummit, goPhysical, goTrade, onDone }: {
+function MapHome({ selected, openCountry, focus, setFocus, mastery, go, goSummit, goPhysical, goTrade, onDone, saveResult }: {
   selected: Country | null; openCountry: (c: Country, fly?: boolean) => void;
   focus: { lat: number; lng: number; zoom: number }; setFocus: (f: { lat: number; lng: number; zoom: number }) => void;
   mastery: MasteryMap; go: (v: View) => void; goSummit: (id: string) => void;
-  goPhysical: (preset?: string) => void; goTrade: (preset?: string) => void; onDone: () => void;
+  goPhysical: (preset?: string) => void; goTrade: (preset?: string) => void; onDone: () => void; saveResult: LinkProps["saveResult"];
 }) {
   const [continent, setContinent] = useState("World");
   const pool = continent === "World" ? COUNTRIES : inContinent(continent);
@@ -278,7 +363,7 @@ function MapHome({ selected, openCountry, focus, setFocus, mastery, go, goSummit
       <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_340px] items-start">
         <div>
           {selected
-            ? <CountryCard c={selected} openCountry={openCountry} mastery={mastery} goSummit={goSummit} goPhysical={goPhysical} goTrade={goTrade} onDone={onDone} />
+            ? <CountryCard c={selected} openCountry={openCountry} mastery={mastery} goSummit={goSummit} goPhysical={goPhysical} goTrade={goTrade} onDone={onDone} saveResult={saveResult} />
             : <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-5">
                 <h2 className="font-display text-2xl">Har country, deep</h2>
                 <p className="mt-1 text-sm text-[var(--dim)] leading-relaxed">Stages 1-3 are complete: every country has a UPSC one-liner and India angle. Learn a continent, test on the blank map, clear its 80% gate — then trade routes, daily opinion and the World Final.</p>
@@ -497,7 +582,7 @@ function CountriesView({ openCountry, mastery }: { openCountry: (c: Country) => 
   );
 }
 
-function PracticeView({ onDone }: { onDone: () => void }) {
+function PracticeView({ onDone, saveResult }: { onDone: () => void; saveResult: (sub: Submission) => Promise<"saved" | "device"> }) {
   const [continent, setContinent] = useState("Africa");
   const [mode, setMode] = useState<"click" | "name">("click");
   const [round, setRound] = useState<Country[] | null>(null);
@@ -511,16 +596,18 @@ function PracticeView({ onDone }: { onDone: () => void }) {
   const done = round !== null && idx >= round.length;
   const score = records.filter((r) => r.correct).length;
 
-  const record = useMutation({
-    mutationFn: async (args: { answers: AnswerRecord[]; score: number; total: number; durationSec: number }) => {
-      await api.recordAnswers({ kind: "blank-map", answers: args.answers });
-      return api.saveAttempt({ kind: `blank-map:${continent}`, score: args.score, total: args.total, durationSec: args.durationSec });
-    },
-    onSuccess: onDone, onError: () => {},
-  });
+  const [saveState, setSaveState] = useState<"saving" | "saved" | "device" | null>(null);
+  const lastRound = useRef<string[]>([]);
 
   const start = (m: "click" | "name") => {
-    const r = pick(pool, 10);
+    // Rotate: prefer countries the last round (this device) did not ask.
+    const avoid = new Set([...lastAsked(`blank-map:${continent}`), ...lastRound.current]);
+    const fresh = shuffle(pool.filter((c) => !avoid.has(c.cca3)));
+    const rest = shuffle(pool.filter((c) => avoid.has(c.cca3)));
+    const r = [...fresh, ...rest].slice(0, Math.min(10, pool.length));
+    lastRound.current = r.map((c) => c.cca3);
+    recordAsked(`blank-map:${continent}`, lastRound.current);
+    setSaveState(null);
     setMode(m); setRound(r); setIdx(0); setRecords([]); setFeedback(null);
     startedAt.current = Date.now();
     const t = r[0]; if (t) setOptions(shuffle([t, ...pick(pool.filter((c) => c.cca3 !== t.cca3), 3)]));
@@ -535,9 +622,23 @@ function PracticeView({ onDone }: { onDone: () => void }) {
     };
     const next = [...records, rec];
     setRecords(next);
+    // Save each answer immediately so a wrong tap lands in the mistake
+    // notebook even if the round is abandoned halfway.
+    void saveResult({
+      clientRef: newClientRef(), kind: "blank-map", attemptKind: null,
+      score: correct ? 1 : 0, total: 1, durationSec: 0,
+      answers: [rec], createdAt: new Date().toISOString(),
+    });
     setFeedback(correct ? `Correct — ${target.name}, capital ${target.capital.join(" · ")}.` : `That was ${chosen.name}. The answer is ${target.name} (capital ${target.capital.join(" · ")}). Saved to your mistake notebook.`);
     if (idx + 1 >= (round?.length ?? 0)) {
-      record.mutate({ answers: next, score: next.filter((r) => r.correct).length, total: next.length, durationSec: Math.round((Date.now() - startedAt.current) / 1000) });
+      setSaveState("saving");
+      void saveResult({
+        clientRef: newClientRef(), kind: "blank-map", attemptKind: `blank-map:${continent}`,
+        score: next.filter((r) => r.correct).length, total: next.length,
+        durationSec: Math.round((Date.now() - startedAt.current) / 1000),
+        // Answers were already saved one by one; this records the attempt.
+        answers: [], createdAt: new Date().toISOString(),
+      }).then((state) => { setSaveState(state); onDone(); });
     }
   };
   const nextQ = () => {
@@ -561,7 +662,7 @@ function PracticeView({ onDone }: { onDone: () => void }) {
         <div className="mt-5 grid sm:grid-cols-2 gap-3">
           <button type="button" onClick={() => start("click")} className="text-left rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-5 hover:border-[var(--accent)]">
             <span className="font-display text-xl">Tap the country</span>
-            <span className="block text-sm text-[var(--dim)] mt-1">We name a {continent} country, you tap its dot on the blank map.</span>
+            <span className="block text-sm text-[var(--dim)] mt-1">We name a {continent} country, you tap the country itself (or its dot) on the blank map. Small countries: zoom in with + first — the nearest country to your tap counts.</span>
           </button>
           <button type="button" onClick={() => start("name")} className="text-left rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-5 hover:border-[var(--accent)]">
             <span className="font-display text-xl">Name the highlight</span>
@@ -606,7 +707,7 @@ function PracticeView({ onDone }: { onDone: () => void }) {
         <div className="mt-5 rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-6 text-center">
           <p className="font-display text-4xl">{score}/{records.length}</p>
           <p className="text-[var(--dim)] mt-1">{score >= 8 ? "Sharp. The stage test is within reach." : score >= 5 ? "Getting there — check your mistake notebook and go again." : "Revise the map, then retry."}</p>
-          <p className="text-xs text-[var(--dim)] mt-2">{record.isPending ? "Saving your round…" : "Round saved to your progress."}</p>
+          <p className="text-xs text-[var(--dim)] mt-2" role="status">{saveState === "saving" ? "Saving your round…" : saveState === "device" ? "Saved on this device — it is in your test history and mistake notebook, and will sync when the server accepts it." : "Round saved to your progress and test history."}</p>
           <div className="mt-4 flex justify-center gap-2 flex-wrap">
             <button type="button" onClick={() => start(mode)} className="rounded-full bg-[var(--accent)] text-[var(--on-accent)] font-semibold px-4 py-2 text-sm">Another round</button>
             <button type="button" onClick={() => setRound(null)} className="rounded-full border border-[var(--border)] px-4 py-2 text-sm">Change mode</button>
@@ -618,18 +719,32 @@ function PracticeView({ onDone }: { onDone: () => void }) {
 }
 
 interface TestQ { kind: string; cca3: string; prompt: string; options: string[]; answer: number; explain: string; mapCountry?: Country }
-function buildQuestions(pool: Country[], total: number, weakCodes: string[] = []): TestQ[] {
+function buildQuestions(pool: Country[], total: number, weakCodes: string[] = [], avoidCodes: string[] = []): TestQ[] {
   const qs: TestQ[] = [];
   const weak = weakCodes.map((code) => byCode.get(code)).filter((c): c is Country => !!c);
-  const focus = [...pick(weak, Math.min(weak.length, Math.floor(total / 3))), ...pick(pool, total)];
+  // Rotation: countries the last attempt asked go to the back of the
+  // queue, so a retake asks about different countries first (on a small
+  // continent some repeat is unavoidable — then the question type differs).
+  const avoid = new Set(avoidCodes);
+  const fresh = shuffle(pool.filter((c) => !avoid.has(c.cca3)));
+  const stale = shuffle(pool.filter((c) => avoid.has(c.cca3)));
+  const focus = [...pick(weak, Math.min(weak.length, Math.floor(total / 3))), ...fresh, ...stale];
   const seenCodes = new Set<string>();
   const countries: Country[] = [];
   for (const c of focus) { if (!seenCodes.has(c.cca3)) { seenCodes.add(c.cca3); countries.push(c); } }
   const kinds = ["Capital", "Map identification", "UPSC fact", "Neighbours", "Currency", "India angle"];
-  let ki = 0;
+  let ki = Math.floor(Math.random() * kinds.length);
+  const askedKinds = new Map<string, Set<string>>();
+  // Two passes: pass 2 only runs when the continent has fewer countries
+  // than questions (South America 12, Oceania 14 vs 15 questions), and
+  // asks a different kind of question about the repeated country.
+  for (let pass = 0; pass < 2 && qs.length < total; pass++) {
   for (const c of countries) {
     if (qs.length >= total) break;
     let kind = kinds[ki++ % kinds.length] as string;
+    if (askedKinds.get(c.cca3)?.has(kind)) kind = kinds[(ki + 2) % kinds.length] as string;
+    if (!askedKinds.has(c.cca3)) askedKinds.set(c.cca3, new Set());
+    askedKinds.get(c.cca3)?.add(kind);
     if (kind === "Neighbours" && c.neighbours.length < 1) kind = "Capital";
     const others = () => pick(COUNTRIES.filter((x) => x.cca3 !== c.cca3 && x.continent === c.continent).length >= 3
       ? COUNTRIES.filter((x) => x.cca3 !== c.cca3 && x.continent === c.continent)
@@ -662,17 +777,20 @@ function buildQuestions(pool: Country[], total: number, weakCodes: string[] = []
       qs.push({ kind, cca3: c.cca3, prompt: `What is the currency of ${c.name}?`, options: opts, answer: opts.indexOf(cur), explain: `${c.name} uses ${c.currencies.join("; ")}.` });
     }
   }
+  }
   return shuffle(qs);
 }
 
 const TEST_MODES = [...CONTINENTS, "World Final", "Daily"];
-function TestView({ preset, data, onDone }: { preset: string; data: ProgressData; onDone: () => void }) {
+function TestView({ preset, data, onDone, saveResult }: { preset: string; data: ProgressData; onDone: () => void; saveResult: (sub: Submission) => Promise<"saved" | "device"> }) {
   const [mode, setMode] = useState(TEST_MODES.includes(preset) ? preset : "Africa");
   const [qs, setQs] = useState<TestQ[] | null>(null);
   const [idx, setIdx] = useState(0);
   const [chosen, setChosen] = useState<number[]>([]);
   const [secondsLeft, setSecondsLeft] = useState(600);
   const [result, setResult] = useState<{ score: number; percent: number } | null>(null);
+  const [saveState, setSaveState] = useState<"saving" | "saved" | "device" | null>(null);
+  const lastAttemptCodes = useRef<string[]>([]);
   const startedAt = useRef(0);
   const submitted = useRef(false);
   const isFinal = mode === "World Final";
@@ -685,20 +803,20 @@ function TestView({ preset, data, onDone }: { preset: string; data: ProgressData
     submitted.current = true;
     const records: AnswerRecord[] = qs.map((q, i) => ({
       cca3: q.cca3, correct: answers[i] === q.answer, prompt: q.prompt.slice(0, 600),
-      correctAnswer: q.options[q.answer] ?? "", userAnswer: answers[i] !== undefined && answers[i] >= 0 ? (q.options[answers[i]] ?? "") : "Not answered",
+      correctAnswer: (q.options[q.answer] ?? "").slice(0, 300),
+      userAnswer: (answers[i] !== undefined && answers[i] >= 0 ? (q.options[answers[i]] ?? "") : "Not answered").slice(0, 300),
     }));
     const score = records.filter((r) => r.correct).length;
     setResult({ score, percent: Math.round((score / qs.length) * 100) });
-    void (async () => {
-      try {
-        await api.recordAnswers({ kind: isFinal ? "world-final" : isDaily ? "daily-test" : "stage-test", answers: records });
-        await api.saveAttempt({
-          kind: isFinal ? "world-final" : isDaily ? "daily-test" : `stage-test:${mode}`,
-          score, total: qs.length, durationSec: Math.round((Date.now() - startedAt.current) / 1000),
-        });
-        onDone();
-      } catch { /* result still shown */ }
-    })();
+    setSaveState("saving");
+    void saveResult({
+      clientRef: newClientRef(),
+      kind: isFinal ? "world-final" : isDaily ? "daily-test" : "stage-test",
+      attemptKind: isFinal ? "world-final" : isDaily ? "daily-test" : `stage-test:${mode}`,
+      score, total: qs.length,
+      durationSec: Math.round((Date.now() - startedAt.current) / 1000),
+      answers: records, createdAt: new Date().toISOString(),
+    }).then((state) => { setSaveState(state); onDone(); });
   };
 
   useEffect(() => {
@@ -711,11 +829,17 @@ function TestView({ preset, data, onDone }: { preset: string; data: ProgressData
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [qs, result, chosen]);
 
+  const attemptKind = isFinal ? "world-final" : isDaily ? "daily-test" : `stage-test:${mode}`;
   const start = () => {
     const pool = isFinal || isDaily ? COUNTRIES : inContinent(mode);
     const weak = isDaily ? [...new Set((data?.mistakes ?? []).filter((m) => !m.resolved && m.cca3).map((m) => m.cca3 as string))] : [];
-    setQs(buildQuestions(pool, totalQ, weak));
-    setIdx(0); setChosen([]); setSecondsLeft(minutes * 60); setResult(null);
+    // Rotate: prefer countries the previous attempt of this test did not ask.
+    const avoid = [...new Set([...lastAsked(attemptKind), ...lastAttemptCodes.current])];
+    const built = buildQuestions(pool, totalQ, weak, avoid);
+    lastAttemptCodes.current = built.map((q) => q.cca3);
+    recordAsked(attemptKind, lastAttemptCodes.current);
+    setQs(built);
+    setIdx(0); setChosen([]); setSecondsLeft(minutes * 60); setResult(null); setSaveState(null);
     submitted.current = false; startedAt.current = Date.now();
   };
   const q = qs?.[idx];
@@ -734,7 +858,7 @@ function TestView({ preset, data, onDone }: { preset: string; data: ProgressData
       <div className="mt-4 flex flex-wrap gap-1.5" role="group" aria-label="Choose test">
         {TEST_MODES.map((m) => (
           <button key={m} type="button" aria-pressed={mode === m} className={chip(mode === m)}
-            onClick={() => { setMode(m); setQs(null); setResult(null); }}>{m === "Daily" ? "Daily 5-min" : m}</button>
+            onClick={() => { setMode(m); setQs(null); setResult(null); setSaveState(null); lastAttemptCodes.current = []; }}>{m === "Daily" ? "Daily 5-min" : m}</button>
         ))}
       </div>
       {!qs && (
@@ -787,6 +911,7 @@ function TestView({ preset, data, onDone }: { preset: string; data: ProgressData
             {result.percent >= 80
               ? <p className="mt-3 font-semibold text-[var(--accent)]">{isFinal ? "World Final cleared — whole-world mastery. 🏆" : isDaily ? "Daily revision nailed." : `${mode} gate cleared.`} Score saved.</p>
               : <p className="mt-3 font-semibold text-[var(--gold)]">Below 80%. Wrong answers are in your mistake notebook — revise those places and retake.</p>}
+            <p className="mt-2 text-xs text-[var(--dim)]" role="status">{saveState === "saving" ? "Saving your test…" : saveState === "device" ? "Saved on this device — this attempt is in your test history and its wrong answers are in your mistake notebook; it will sync when the server accepts it." : "Saved — this attempt is in your test history, wrong answers in your mistake notebook."}</p>
             <button type="button" onClick={start} className="mt-4 rounded-full bg-[var(--accent)] text-[var(--on-accent)] font-semibold px-5 py-2.5 text-sm">Retake with new questions</button>
           </div>
           <h2 className="font-display text-2xl mt-6">Review</h2>
@@ -814,6 +939,7 @@ type LinkProps = {
   goTrade?: (preset?: string) => void;
   goSummitOrg?: (org: string) => void;
   onDone?: () => void;
+  saveResult?: (sub: Submission) => Promise<"saved" | "device">;
 };
 
 // One verified PYQ in attempt mode with original analysis. Used in the PYQ
@@ -821,6 +947,7 @@ type LinkProps = {
 // chokepoint, river, lake, mountain, desert, grassland, Greenland.
 function PyqCard({ q, links, onAttempted }: { q: Pyq; links: LinkProps; onAttempted?: (correct: boolean) => void }) {
   const [picked, setPicked] = useState<number | null>(null);
+  const [saveState, setSaveState] = useState<"saving" | "saved" | "device" | null>(null);
   const featureName = (id: string) => FEATURES.find((f) => f.id === id)?.name ?? id;
   const routeName = (id: string) =>
     TRADE_ROUTES.find((r) => r.id === id)?.name ?? CHOKEPOINTS.find((c) => c.id === id)?.name ?? id;
@@ -828,10 +955,15 @@ function PyqCard({ q, links, onAttempted }: { q: Pyq; links: LinkProps; onAttemp
     if (picked !== null) return;
     setPicked(i);
     onAttempted?.(i === q.answer);
-    api.recordAnswers({
-      kind: "pyq",
-      answers: [{ cca3: q.tags[0] ?? null, correct: i === q.answer, prompt: q.question.slice(0, 600), correctAnswer: q.options[q.answer] ?? "", userAnswer: q.options[i] ?? "" }],
-    }).then(() => links.onDone?.()).catch(() => undefined);
+    setSaveState("saving");
+    const sub: Submission = {
+      clientRef: newClientRef(), kind: "pyq", attemptKind: null,
+      score: i === q.answer ? 1 : 0, total: 1, durationSec: 0, createdAt: new Date().toISOString(),
+      answers: [{ cca3: q.tags[0] ?? null, correct: i === q.answer, prompt: q.question.slice(0, 600), correctAnswer: (q.options[q.answer] ?? "").slice(0, 300), userAnswer: (q.options[i] ?? "").slice(0, 300) }],
+    };
+    if (links.saveResult) void links.saveResult(sub).then(setSaveState);
+    else void api.saveTestResult({ clientRef: sub.clientRef, kind: sub.kind, attemptKind: null, score: sub.score, total: 1, durationSec: 0, answers: sub.answers })
+      .then(() => { setSaveState("saved"); links.onDone?.(); }).catch(() => setSaveState("device"));
   };
   return (
     <article className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
@@ -852,6 +984,7 @@ function PyqCard({ q, links, onAttempted }: { q: Pyq; links: LinkProps; onAttemp
       {picked !== null && (
         <div className="mt-3 rounded-xl bg-[var(--surface2)] p-3 text-sm leading-6">
           <p className="font-semibold">{picked === q.answer ? "Correct. " : "Not quite. "}Answer: {"ABCD"[q.answer]}</p>
+          <p className="text-xs text-[var(--dim)]" role="status">{saveState === "saving" ? "Saving…" : saveState === "saved" ? (picked === q.answer ? "Saved to your progress." : "Saved to your mistake notebook.") : saveState === "device" ? "Saved on this device — it is in your Progress and will sync when the server accepts it." : ""}</p>
           <p className="mt-1"><span className="font-semibold text-[var(--accent)]">Analysis — </span>{q.explanation}</p>
           <div className="mt-3 flex flex-wrap gap-1.5">
             {q.tags.map((t) => byCode.get(t)).filter(Boolean).map((c) => (
@@ -898,13 +1031,19 @@ function PracticeCard({ question, options, answer, explain, cca3, links }: {
   question: string; options: string[]; answer: number; explain: string; cca3: string | null; links: LinkProps;
 }) {
   const [picked, setPicked] = useState<number | null>(null);
+  const [saveState, setSaveState] = useState<"saving" | "saved" | "device" | null>(null);
   const pick = (i: number) => {
     if (picked !== null) return;
     setPicked(i);
-    api.recordAnswers({
-      kind: "revision",
-      answers: [{ cca3, correct: i === answer, prompt: `Practice: ${question}`.slice(0, 600), correctAnswer: options[answer] ?? "", userAnswer: options[i] ?? "" }],
-    }).then(() => links.onDone?.()).catch(() => undefined);
+    setSaveState("saving");
+    const sub: Submission = {
+      clientRef: newClientRef(), kind: "revision", attemptKind: null,
+      score: i === answer ? 1 : 0, total: 1, durationSec: 0, createdAt: new Date().toISOString(),
+      answers: [{ cca3, correct: i === answer, prompt: `Practice: ${question}`.slice(0, 600), correctAnswer: (options[answer] ?? "").slice(0, 300), userAnswer: (options[i] ?? "").slice(0, 300) }],
+    };
+    if (links.saveResult) void links.saveResult(sub).then(setSaveState);
+    else void api.saveTestResult({ clientRef: sub.clientRef, kind: sub.kind, attemptKind: null, score: sub.score, total: 1, durationSec: 0, answers: sub.answers })
+      .then(() => { setSaveState("saved"); links.onDone?.(); }).catch(() => setSaveState("device"));
   };
   return (
     <div className="mt-3 rounded-xl bg-[var(--surface2)] p-3">
@@ -919,6 +1058,7 @@ function PracticeCard({ question, options, answer, explain, cca3, links }: {
         ))}
       </div>
       {picked !== null && <p className="mt-2 text-sm leading-6">{picked === answer ? "Correct. " : "Not quite. "}{explain}</p>}
+      {picked !== null && <p className="mt-1 text-xs text-[var(--dim)]" role="status">{saveState === "saving" ? "Saving…" : saveState === "saved" ? (picked === answer ? "Saved to your progress." : "Saved to your mistake notebook.") : saveState === "device" ? "Saved on this device — see Progress; it will sync when the server accepts it." : ""}</p>}
     </div>
   );
 }
@@ -1018,13 +1158,14 @@ function RiverJourney({ f }: { f: GeoFeature }) {
   );
 }
 
-function PhysicalView({ preset, openCountry, goTrade, goSummit, goSummitOrg, onDone }: {
+function PhysicalView({ preset, openCountry, goTrade, goSummit, goSummitOrg, onDone, saveResult }: {
   preset: string | null;
   openCountry: (c: Country) => void;
   goTrade: (preset?: string) => void;
   goSummit: (id: string) => void;
   goSummitOrg: (org: string) => void;
   onDone: () => void;
+  saveResult: LinkProps["saveResult"];
 }) {
   const presetFeature = preset && !preset.startsWith("continent:") ? FEATURES.find((f) => f.id === preset) : undefined;
   const [continent, setContinent] = useState<string>(
@@ -1033,7 +1174,7 @@ function PhysicalView({ preset, openCountry, goTrade, goSummit, goSummitOrg, onD
   const [kind, setKind] = useState<FeatureKind | "all">(presetFeature?.kind ?? "all");
   const [selectedId, setSelectedId] = useState<string>(presetFeature?.id ?? "zambezi");
   const [query, setQuery] = useState("");
-  const links: LinkProps = { openCountry, goPhysical: (id) => { const f = FEATURES.find((x) => x.id === id); if (f) { setContinent(f.continent); setKind("all"); setSelectedId(f.id); } }, goTrade, goSummitOrg, onDone };
+  const links: LinkProps = { openCountry, goPhysical: (id) => { const f = FEATURES.find((x) => x.id === id); if (f) { setContinent(f.continent); setKind("all"); setSelectedId(f.id); } }, goTrade, goSummitOrg, onDone, saveResult };
   const inContinent = continent === "World" ? FEATURES : FEATURES.filter((f) => f.continent === continent);
   const visible = inContinent.filter((f) => kind === "all" || f.kind === kind);
   const listed = visible.filter((f) => f.name.toLowerCase().includes(query.trim().toLowerCase()));
@@ -1196,9 +1337,9 @@ function PhysicalView({ preset, openCountry, goTrade, goSummit, goSummitOrg, onD
   );
 }
 
-function PyqView({ onDone, openCountry, goPhysical, goTrade, goSummitOrg }: {
+function PyqView({ onDone, openCountry, goPhysical, goTrade, goSummitOrg, saveResult }: {
   onDone: () => void; openCountry: (c: Country) => void;
-  goPhysical: (preset?: string) => void; goTrade: (preset?: string) => void; goSummitOrg: (org: string) => void;
+  goPhysical: (preset?: string) => void; goTrade: (preset?: string) => void; goSummitOrg: (org: string) => void; saveResult: LinkProps["saveResult"];
 }) {
   const [results, setResults] = useState<Record<string, boolean>>({});
   const [continent, setContinent] = useState("All");
@@ -1212,7 +1353,7 @@ function PyqView({ onDone, openCountry, goPhysical, goTrade, goSummitOrg }: {
     (year === "All" || String(q.year) === year));
   const attempted = Object.keys(results).length;
   const correct = Object.values(results).filter(Boolean).length;
-  const links: LinkProps = { openCountry, goPhysical, goTrade, goSummitOrg, onDone };
+  const links: LinkProps = { openCountry, goPhysical, goTrade, goSummitOrg, onDone, saveResult };
   const taggedFeatures = PYQS.filter((q) => (q.features ?? []).length > 0).length;
   const taggedOrgs = PYQS.filter((q) => (q.orgs ?? []).length > 0).length;
   const taggedRoutes = PYQS.filter((q) => (q.routes ?? []).length > 0).length;
@@ -1407,16 +1548,16 @@ function RouteJourney({ route }: { route: TradeRoute }) {
   );
 }
 
-function TradeView({ preset, openCountry, goPhysical, onDone }: {
+function TradeView({ preset, openCountry, goPhysical, onDone, saveResult }: {
   preset: string | null; openCountry: (c: Country) => void;
-  goPhysical: (preset?: string) => void; onDone: () => void;
+  goPhysical: (preset?: string) => void; onDone: () => void; saveResult: LinkProps["saveResult"];
 }) {
   const [routeId, setRouteId] = useState(
     TRADE_ROUTES.some((r) => r.id === preset) ? preset! : (TRADE_ROUTES[2]?.id ?? ""));
   const [closedId, setClosedId] = useState<string | null>(
     CHOKEPOINTS.some((c) => c.id === preset) ? preset : null);
   const [tradeCode, setTradeCode] = useState(byCode.has(preset ?? "") ? preset! : "IND");
-  const links: LinkProps = { openCountry, goPhysical, onDone };
+  const links: LinkProps = { openCountry, goPhysical, onDone, saveResult };
   const [blockCode, setBlockCode] = useState("RUS");
   const chokepointsRef = useRef<HTMLHeadingElement>(null);
   const route = TRADE_ROUTES.find((r) => r.id === routeId) ?? TRADE_ROUTES[0];
@@ -1628,9 +1769,64 @@ function streakDays(data: ProgressData): number {
   return streak;
 }
 
-function DailyView({ data, onDone, openCountry, goDailyTest }: {
-  data: ProgressData; onDone: () => void; openCountry: (c: Country) => void; goDailyTest: () => void;
+function NewsStoryBody({ story, openCountry, goTrade, goSummitOrg }: {
+  story: NewsStory; openCountry: (c: Country) => void;
+  goTrade: (preset?: string) => void; goSummitOrg: (org: string) => void;
 }) {
+  const block = (title: string, paras: string[]) => (
+    <div className="mt-4">
+      <h3 className="text-xs font-bold tracking-wide text-[var(--gold)]">{title}</h3>
+      {paras.map((t, i) => <p key={i} className="mt-1.5 text-sm leading-relaxed">{t}</p>)}
+    </div>
+  );
+  return (
+    <div className="border-t border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 feature-card-in">
+      {block("WHAT HAPPENED", story.whatHappened)}
+      {block("BACKGROUND — HOW WE GOT HERE", story.background)}
+      <div className="mt-4">
+        <h3 className="text-xs font-bold tracking-wide text-[var(--gold)]">THE ARGUMENT — BOTH SIDES</h3>
+        <div className="mt-2 grid gap-3 sm:grid-cols-2">
+          {story.arguments.map((a) => (
+            <div key={a.side} className="rounded-xl bg-[var(--surface2)] p-3.5">
+              <p className="text-sm font-semibold">{a.side}</p>
+              <ul className="mt-1.5 space-y-1.5 text-sm leading-relaxed list-disc pl-4">
+                {a.points.map((pt) => <li key={pt}>{pt}</li>)}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="mt-4 rounded-xl border border-[var(--accent)] p-3.5">
+        <h3 className="text-xs font-bold tracking-wide text-[var(--accent)]">PRELIMS FACTS — NOTE THESE</h3>
+        <ul className="mt-1.5 space-y-1.5 text-sm leading-relaxed list-disc pl-4">
+          {story.prelims.map((f) => <li key={f}>{f}</li>)}
+        </ul>
+      </div>
+      <div className="mt-3 rounded-xl bg-[var(--surface2)] p-3.5">
+        <h3 className="text-xs font-bold tracking-wide text-[var(--gold)]">MAINS ANGLE</h3>
+        <p className="mt-1.5 text-sm leading-relaxed">{story.mains}</p>
+      </div>
+      <div className="mt-4 flex flex-wrap gap-1.5">
+        {story.countries.map((code) => byCode.get(code)).filter(Boolean).map((c) => (
+          <button key={c!.cca3} type="button" className={chip(false)} onClick={() => openCountry(c!)}>{c!.flag} {c!.name} on the map</button>
+        ))}
+        <button type="button" className={chip(false)} onClick={() => goTrade()}>🚢 Trade simulation</button>
+        {story.id.includes("brics") && <button type="button" className={chip(false)} onClick={() => goSummitOrg("BRICS")}>🏛 BRICS summits</button>}
+        {story.id.includes("india-us") && <button type="button" className={chip(false)} onClick={() => goSummitOrg("G20")}>🏛 G20 summits</button>}
+      </div>
+      <p className="mt-3 text-xs text-[var(--dim)]">
+        Source: <a href={story.sourceUrl} target="_blank" rel="noreferrer" className="text-[var(--accent)] underline">{story.sourceLabel}</a>
+        {" "}· Event date {story.date} · verified {NEWS_VERIFIED}
+      </p>
+    </div>
+  );
+}
+
+function DailyView({ data, onDone, openCountry, goDailyTest, goTrade, goSummitOrg }: {
+  data: ProgressData; onDone: () => void; openCountry: (c: Country) => void; goDailyTest: () => void;
+  goTrade: (preset?: string) => void; goSummitOrg: (org: string) => void;
+}) {
+  const [openStoryId, setOpenStoryId] = useState<string | null>(null);
   const dayIndex = Math.floor(Date.now() / 86400000) % DAILY_PROMPTS.length;
   const prompt = DAILY_PROMPTS[dayIndex] as (typeof DAILY_PROMPTS)[number];
   const promptId = `daily-${new Date().toISOString().slice(0, 10)}-${prompt.cca3}`;
@@ -1713,8 +1909,34 @@ function DailyView({ data, onDone, openCountry, goDailyTest }: {
         <button type="button" onClick={goDailyTest} className="mt-4 rounded-full bg-[var(--gold)] text-black font-semibold px-5 py-2.5 text-sm">Daily 5-minute test</button>
       </section>
 
+
+      <section className="mt-6 rounded-2xl bg-[var(--surface)] border border-[var(--gold)] p-5">
+        <h2 className="font-display text-2xl">📰 Geopolitics today — the full story</h2>
+        <p className="text-sm text-[var(--dim)] mt-1">Real, verified developments, explained like a teacher: what happened, the background, both sides of the argument, and exactly why UPSC cares. No live feed is connected — this set was last verified {NEWS_VERIFIED}, and every story shows its date and source. Tap a story to open it.</p>
+        <div className="mt-4 space-y-3">
+          {NEWS_STORIES.map((story) => {
+            const open = openStoryId === story.id;
+            return (
+              <article key={story.id} className={`rounded-2xl border ${open ? "border-[var(--gold)]" : "border-[var(--border)]"} bg-[var(--surface2)] overflow-hidden`}>
+                <button type="button" aria-expanded={open} onClick={() => setOpenStoryId(open ? null : story.id)}
+                  className="w-full text-left p-4">
+                  <span className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="rounded-full bg-[var(--gold)] px-2.5 py-1 font-bold text-[#231a04]">{story.date}</span>
+                    <span className="rounded-full border border-[var(--border)] px-2.5 py-1 text-[var(--dim)]">{story.tag}</span>
+                    <span className="ml-auto text-[var(--accent)] font-semibold">{open ? "Close story ▲" : "Read the story ▼"}</span>
+                  </span>
+                  <span className="mt-2 block font-display text-xl leading-snug">{story.title}</span>
+                  <span className="mt-1 block text-sm text-[var(--dim)] leading-relaxed">{story.hook}</span>
+                </button>
+                {open && <NewsStoryBody story={story} openCountry={openCountry} goTrade={goTrade} goSummitOrg={goSummitOrg} />}
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
       <section className="mt-6 rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-5">
-        <h2 className="font-display text-2xl">Why in news</h2>
+        <h2 className="font-display text-2xl">Why in news — recurring themes</h2>
         <p className="text-sm text-[var(--dim)] mt-1">No live news feed is connected, so nothing here pretends to be today's news. Last verified: 24 Dec 2026. These are the recurring places-in-news themes UPSC keeps returning to — revise the place, and current affairs will stick to the map.</p>
         <ul className="mt-3 space-y-2.5 text-sm leading-relaxed">
           {[
@@ -1750,12 +1972,23 @@ function DailyView({ data, onDone, openCountry, goDailyTest }: {
   );
 }
 
-function ProgressView({ data, loading, onDone, openCountry }: {
+function ProgressView({ data, loading, onDone, openCountry, onPendingResolved, onResetLocal }: {
   data: ProgressData; loading: boolean; onDone: () => void; openCountry: (c: Country) => void;
+  onPendingResolved: (ref: string, answerIndex: number, resolved: boolean) => void;
+  onResetLocal: () => void;
 }) {
   const [confirmReset, setConfirmReset] = useState(false);
-  const resolve = useMutation({ mutationFn: (a: { id: number; resolved: boolean }) => api.resolveMistake(a), onSuccess: onDone, onError: () => {} });
-  const reset = useMutation({ mutationFn: () => api.resetProgress({}), onSuccess: () => { setConfirmReset(false); onDone(); }, onError: () => {} });
+  const [actionError, setActionError] = useState<string | null>(null);
+  const resolve = useMutation({
+    mutationFn: (a: { id: number; resolved: boolean }) => api.resolveMistake(a),
+    onSuccess: () => { setActionError(null); onDone(); },
+    onError: (e) => setActionError(e instanceof Error ? `Could not update on the server: ${e.message}` : "Could not update. Try again."),
+  });
+  const reset = useMutation({
+    mutationFn: () => api.resetProgress({}),
+    onSuccess: () => { setConfirmReset(false); onResetLocal(); onDone(); },
+    onError: (e) => setActionError(e instanceof Error ? `Reset failed on the server: ${e.message}. Your on-device progress is untouched.` : "Reset failed. Try again."),
+  });
   if (loading) return <p className="text-[var(--dim)]">Loading your progress…</p>;
   const mastery = new Map((data?.mastery ?? []).map((m) => [m.cca3, m]));
   const counts = { mastered: 0, tested: 0, seen: 0 };
@@ -1801,7 +2034,8 @@ function ProgressView({ data, loading, onDone, openCountry }: {
         : <ul className="mt-3 space-y-2">{data?.attempts.map((a) => (
             <li key={a.id} className="rounded-xl bg-[var(--surface)] border border-[var(--border)] px-4 py-3 flex justify-between gap-3 flex-wrap text-sm">
               <span>{label(a.kind)} · <b>{a.score}/{a.total} ({Math.round((a.score / a.total) * 100)}%)</b>
-                {Math.round((a.score / a.total) * 100) >= 80 && <span className="text-[var(--accent)] font-semibold"> · Gate cleared</span>}</span>
+                {Math.round((a.score / a.total) * 100) >= 80 && <span className="text-[var(--accent)] font-semibold"> · Gate cleared</span>}
+                {a.pending && <span className="text-[var(--gold)]"> · saved on this device, will sync</span>}</span>
               <span className="text-[var(--dim)]">{new Date(a.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</span>
             </li>))}</ul>}
 
@@ -1812,12 +2046,15 @@ function ProgressView({ data, loading, onDone, openCountry }: {
             const c = m.cca3 ? byCode.get(m.cca3) : undefined;
             return (
               <li key={m.id} className={`rounded-xl bg-[var(--surface)] border border-[var(--border)] p-4 ${m.resolved ? "opacity-55" : ""}`}>
-                <p className="text-xs text-[var(--dim)]">{label(m.kind)} · {new Date(m.createdAt).toLocaleDateString("en-IN", { dateStyle: "medium" })}</p>
+                <p className="text-xs text-[var(--dim)]">{label(m.kind)} · {new Date(m.createdAt).toLocaleDateString("en-IN", { dateStyle: "medium" })}{m.pendingRef ? " · saved on this device, will sync" : ""}</p>
                 <p className="mt-1 text-sm whitespace-pre-line leading-relaxed">{m.prompt}</p>
                 <p className="mt-1.5 text-sm">You said: <span className="text-[var(--danger)]">{m.userAnswer}</span> · Correct: <b className="text-[var(--accent)]">{m.correctAnswer}</b></p>
                 <div className="mt-2.5 flex gap-2 flex-wrap">
                   {c && <button type="button" onClick={() => openCountry(c)} className="rounded-full border border-[var(--border)] px-3 py-1.5 text-xs">Revise {c.name} on map</button>}
-                  <button type="button" onClick={() => resolve.mutate({ id: m.id, resolved: !m.resolved })}
+                  <button type="button" onClick={() => {
+                    if (m.pendingRef && m.answerIndex !== undefined) onPendingResolved(m.pendingRef, m.answerIndex, !m.resolved);
+                    else resolve.mutate({ id: m.id, resolved: !m.resolved });
+                  }}
                     className="rounded-full border border-[var(--accent)] text-[var(--accent)] px-3 py-1.5 text-xs font-semibold">
                     {m.resolved ? "Reopen" : "Mark revised"}
                   </button>
@@ -1826,6 +2063,7 @@ function ProgressView({ data, loading, onDone, openCountry }: {
             );
           })}</ul>}
 
+      {actionError && <p className="mt-4 text-sm text-[var(--danger)]" role="alert">{actionError}</p>}
       <div className="mt-8 border-t border-[var(--border)] pt-4">
         {!confirmReset
           ? <button type="button" onClick={() => setConfirmReset(true)} className="text-sm text-[var(--danger)]">Reset all progress…</button>
@@ -1897,12 +2135,12 @@ function relativeLabel(x: Summit): string {
 }
 const isUpcoming = (x: Summit) => new Date(`${x.end}T23:59:59`) >= new Date();
 
-function SummitCard({ x, openCountry, goPhysical, goTrade, onDone }: {
+function SummitCard({ x, openCountry, goPhysical, goTrade, onDone, saveResult }: {
   x: Summit; openCountry: (c: Country) => void;
-  goPhysical: (preset?: string) => void; goTrade: (preset?: string) => void; onDone: () => void;
+  goPhysical: (preset?: string) => void; goTrade: (preset?: string) => void; onDone: () => void; saveResult?: LinkProps["saveResult"];
 }) {
   const host = byCode.get(x.country);
-  const links: LinkProps = { openCountry, goPhysical, goTrade, onDone };
+  const links: LinkProps = { openCountry, goPhysical, goTrade, onDone, saveResult };
   const orgPyqs = PYQS.filter((q) => (q.orgs ?? []).includes(x.org));
   return (
     <article className="rounded-2xl bg-[var(--surface)] border border-[var(--gold)] p-4 sm:p-5" aria-label={x.name}>
@@ -1945,9 +2183,9 @@ function SummitCard({ x, openCountry, goPhysical, goTrade, onDone }: {
   );
 }
 
-function SummitsView({ preset, openCountry, goPhysical, goTrade, onDone }: {
+function SummitsView({ preset, openCountry, goPhysical, goTrade, onDone, saveResult }: {
   preset: string | null; openCountry: (c: Country) => void;
-  goPhysical: (preset?: string) => void; goTrade: (preset?: string) => void; onDone: () => void;
+  goPhysical: (preset?: string) => void; goTrade: (preset?: string) => void; onDone: () => void; saveResult: LinkProps["saveResult"];
 }) {
   const presetOrg = preset?.startsWith("org:") ? preset.slice(4) : null;
   const [when, setWhen] = useState<"all" | "upcoming" | "recent">("all");
@@ -2034,7 +2272,7 @@ function SummitsView({ preset, openCountry, goPhysical, goTrade, onDone }: {
           className="h-[46vh] min-h-[320px] w-full rounded-xl" />
       </div>
 
-      <div className="mt-4" id="summit-detail">{selected ? <SummitCard x={selected} openCountry={openCountry} goPhysical={goPhysical} goTrade={goTrade} onDone={onDone} />
+      <div className="mt-4" id="summit-detail">{selected ? <SummitCard x={selected} openCountry={openCountry} goPhysical={goPhysical} goTrade={goTrade} onDone={onDone} saveResult={saveResult} />
         : <p className="text-[var(--dim)]">No summit matches these filters. Clear a filter to see more.</p>}</div>
 
       {when !== "recent" && upcoming.length > 0 && (

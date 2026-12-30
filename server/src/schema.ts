@@ -14,6 +14,9 @@ export const testAttempts = sqliteTable("test_attempts", {
   score: integer("score").notNull(),
   total: integer("total").notNull(),
   durationSec: integer("duration_sec").notNull().default(0),
+  // Client-generated idempotency key: a retried save of the same test
+  // result must not duplicate the attempt or its mistake-notebook rows.
+  clientRef: text("client_ref"),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
 });
 

@@ -200,24 +200,59 @@ export function AtlasMap({
   const pinR = view.span / 150;
   const strokeW = view.span / 650;
 
+  // Tap handling. Do NOT setPointerCapture on pointerdown: capture
+  // retargets the following click to the <svg> root, so the country-path
+  // and pin onClick handlers never fire for a real touch/mouse tap (the
+  // "tapping a country does nothing" bug — synthetic probe clicks hid it).
+  // Capture only once the gesture is clearly a drag. On a clean tap with
+  // pins present, resolve the NEAREST pin within ~32px here, so small
+  // countries are tappable and overlapping pin hit-circles cannot steal
+  // the tap for a neighbour; the trailing click is then suppressed. If no
+  // pin is near, the click falls through to the country shape / feature.
   const onPointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
     drag.current = { x: e.clientX, y: e.clientY, cx, cy, moved: false };
-    e.currentTarget.setPointerCapture(e.pointerId);
   };
   const onPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
     const d = drag.current;
     if (!d) return;
     const dx = e.clientX - d.x;
     const dy = e.clientY - d.y;
-    if (Math.abs(dx) + Math.abs(dy) > 6) d.moved = true;
+    if (!d.moved && Math.abs(dx) + Math.abs(dy) > 8) {
+      d.moved = true;
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* already released */ }
+    }
     if (d.moved) setView((v) => ({ ...v, cx: d.cx - dx / scale, cy: d.cy - dy / scale }));
   };
-  const onPointerUp = () => {
-    if (drag.current?.moved) {
-      suppressClick.current = true;
-      setTimeout(() => { suppressClick.current = false; }, 50);
-    }
+  const onPointerUp = (e: ReactPointerEvent<SVGSVGElement>) => {
+    const d = drag.current;
     drag.current = null;
+    if (!d) return;
+    if (d.moved) {
+      suppressClick.current = true;
+      setTimeout(() => { suppressClick.current = false; }, 350);
+      return;
+    }
+    if (!onSelectPin || pins.length === 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+    // preserveAspectRatio="xMidYMid meet": drawn map is letterboxed.
+    const drawnScale = Math.min(rect.width / view.span, rect.height / vbH);
+    const offsetX = (rect.width - view.span * drawnScale) / 2;
+    const offsetY = (rect.height - vbH * drawnScale) / 2;
+    const geoX = cx - view.span / 2 + (e.clientX - rect.left - offsetX) / drawnScale;
+    const geoY = cy - vbH / 2 + (e.clientY - rect.top - offsetY) / drawnScale;
+    let best = -1;
+    let bestPx = 32;
+    pins.forEach((pin, i) => {
+      const p = proj(pin.lat, pin.lng);
+      const distPx = Math.hypot((p.x - geoX) * drawnScale, (p.y - geoY) * drawnScale);
+      if (distPx < bestPx) { bestPx = distPx; best = i; }
+    });
+    if (best >= 0) {
+      suppressClick.current = true;
+      setTimeout(() => { suppressClick.current = false; }, 350);
+      onSelectPin(best);
+    }
   };
   const zoomBy = (factor: number) =>
     setView((v) => ({ ...v, span: Math.max(14, Math.min(360, v.span * factor)) }));

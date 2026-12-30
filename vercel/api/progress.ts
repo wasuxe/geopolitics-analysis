@@ -28,7 +28,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       mastery: mastery.map((m) => ({ cca3: m.cca3, state: m.state, correct: m.correct, wrong: m.wrong })),
       attempts: attempts.map((a) => ({
         id: a.id, kind: a.kind, score: a.score, total: a.total,
-        durationSec: a.durationSec, createdAt: a.createdAt.toISOString(),
+        durationSec: a.durationSec, clientRef: a.clientRef, createdAt: a.createdAt.toISOString(),
       })),
       mistakes: mistakes.map((m) => ({
         id: m.id, kind: m.kind, cca3: m.cca3, prompt: m.prompt,

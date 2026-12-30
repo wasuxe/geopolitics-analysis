@@ -1,4 +1,4 @@
-import { boolean, integer, pgTable, primaryKey, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, integer, pgTable, primaryKey, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 // Postgres port of the original SQLite schema, plus a user_id on every
 // table: identity is an anonymous per-browser UUID (see src/api.ts), so
@@ -18,15 +18,23 @@ export const countryMastery = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.cca3] })],
 );
 
-export const testAttempts = pgTable("test_attempts", {
-  id: serial("id").primaryKey(),
-  userId: text("user_id").notNull(),
-  kind: text("kind").notNull(),
-  score: integer("score").notNull(),
-  total: integer("total").notNull(),
-  durationSec: integer("duration_sec").notNull().default(0),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const testAttempts = pgTable(
+  "test_attempts",
+  {
+    id: serial("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    kind: text("kind").notNull(),
+    score: integer("score").notNull(),
+    total: integer("total").notNull(),
+    durationSec: integer("duration_sec").notNull().default(0),
+    // Client-generated idempotency key: a retried save of the same test
+    // result must not duplicate the attempt or its mistake-notebook rows.
+    // Scoped per user (anonymous ids are per browser).
+    clientRef: text("client_ref"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("test_attempts_user_client_ref_idx").on(t.userId, t.clientRef)],
+);
 
 export const opinions = pgTable("opinions", {
   id: serial("id").primaryKey(),

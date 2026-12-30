@@ -57,7 +57,7 @@ const post = <T>(path: string, body: unknown): Promise<T> =>
 
 export interface ProgressResponse {
   mastery: { cca3: string; state: "seen" | "tested" | "mastered"; correct: number; wrong: number }[];
-  attempts: { id: number; kind: string; score: number; total: number; durationSec: number; createdAt: string }[];
+  attempts: { id: number; kind: string; score: number; total: number; durationSec: number; clientRef: string | null; createdAt: string }[];
   mistakes: {
     id: number; kind: string; cca3: string | null; prompt: string;
     correctAnswer: string; userAnswer: string; resolved: boolean; createdAt: string;
@@ -93,6 +93,14 @@ export const api = {
     kind: string; score: number; total: number; durationSec: number;
   }): Promise<{ id: number; percent: number }> =>
     post("/api/save-attempt", args),
+
+  saveTestResult: (args: {
+    clientRef: string;
+    kind: "blank-map" | "stage-test" | "pyq" | "world-final" | "daily-test" | "revision";
+    attemptKind: string | null; score: number; total: number; durationSec: number;
+    answers: AnswerRecord[];
+  }): Promise<{ attemptId: number | null; mistakesSaved: number; duplicate: boolean }> =>
+    post("/api/save-test-result", args),
 
   saveOpinion: (args: {
     promptId: string; cca3: string | null; prompt: string; body: string;

@@ -23,8 +23,13 @@ const DDL = [
      score INTEGER NOT NULL,
      total INTEGER NOT NULL,
      duration_sec INTEGER NOT NULL DEFAULT 0,
+     client_ref TEXT,
      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
    )`,
+  // Existing databases (created before client_ref): add the column and
+  // the per-user idempotency index. Both are no-ops when already present.
+  `ALTER TABLE test_attempts ADD COLUMN IF NOT EXISTS client_ref TEXT`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS test_attempts_user_client_ref_idx ON test_attempts (user_id, client_ref)`,
   `CREATE TABLE IF NOT EXISTS opinions (
      id SERIAL PRIMARY KEY,
      user_id TEXT NOT NULL,
